@@ -645,7 +645,7 @@ class AgentLoop(LoopRunner):
 
                 # 正文：剥离 DSML 伪标记，只认 message["tool_calls"] 为真实工具调用
                 raw_content = _common.content_of(message)
-                content = _common.strip_dsml(raw_content)
+                content = _strip_process_meta(_common.strip_dsml(raw_content))
                 calls = _common.normalize_calls(message)
                 # 模型把工具调用写进正文（DeepSeek 全角 DSML）导致无可读文本时，
                 # 追加一条「禁止工具标记」的提示重试一次，尽量拿到纯文本回答。

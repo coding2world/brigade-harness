@@ -114,6 +114,13 @@ def main() -> None:
     assert "测试任务" in meta["relevant"], meta
     print("[2c] 记忆笔记 / 体检 / 注入 OK（索引剔除、task 标题、frontmatter 检查、相关反思优先）")
 
+    # 剧本里的 checkpoint 元步骤已收敛为说明，不再变成独立执行阶段
+    inv_steps = ctx.capabilities.steps("investigation")
+    rt_steps = ctx.capabilities.steps("runtime-forensics")
+    assert not any("throughput checkpoint" in s.lower() for s in inv_steps), inv_steps
+    assert not any("throughput checkpoint" in s.lower() for s in rt_steps), rt_steps
+    print("[2d] 剧本元步骤已收敛（investigation/runtime-forensics 不再有 checkpoint 阶段）")
+
     print("[3] 子代理委派纳入审批链 OK")
 
     catalog = ctx.marketplace.catalog()
