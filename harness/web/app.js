@@ -25,6 +25,7 @@
     plugins: [],
     capabilities: { playbooks: [], skills: [] },
     selectedSkills: [],
+    skillsMode: 'auto',
     currentSid: null,
     currentWorkspaceId: '',
     currentMode: 'standard',
@@ -316,6 +317,7 @@
     // 回填该会话的剧本与技能，避免发送时把上下文覆盖成空
     if ($('playbook-select')) $('playbook-select').value = s.playbook || '';
     state.selectedSkills = Array.isArray(s.skills) ? s.skills.slice() : [];
+    state.skillsMode = state.selectedSkills.length ? 'manual' : 'auto';
     renderSkills();
     if (state.view !== 'chat') setView('chat');
     syncModeUI();
@@ -449,7 +451,19 @@
       startedAt: Date.now(), cost: 0, step: ''
     };
     updateRunBar();
+    if ($('run-route')) $('run-route').textContent = '';
     if (!runTimer) runTimer = setInterval(updateRunBar, 1000);
+  }
+
+  function onRoute(sess, d, isCurrent) {
+    sess.route = d || {};
+    if (!isCurrent) return;
+    var bits = [];
+    if (d && d.playbook) bits.push('剧本 ' + d.playbook);
+    if (d && Array.isArray(d.skills) && d.skills.length) bits.push(d.skills.length + ' 个技能');
+    if ($('run-route')) {
+      $('run-route').textContent = bits.length ? ('自动：' + bits.join(' · ')) : '自动：未匹配';
+    }
   }
 
   function stopRun(tid) {
@@ -689,33 +703,22 @@
 
   /* ================= 模式 ================= */
   function renderModes() {
-    var seg = $('mode-segments');
-    if (!seg) return;
-    seg.replaceChildren();
+    var sel = $('mode-select');
+    if (!sel) return;
+    sel.replaceChildren();
     state.modes.forEach(function (m) {
-      var b = D.el('button', 'segment', m.name || m.id);
-      b.type = 'button';
-      b.dataset.mode = m.id;
-      b.title = m.description || '';
-      seg.appendChild(b);
+      var o = document.createElement('option');
+      o.value = m.id;
+      o.textContent = m.name || m.id;
+      o.title = m.description || '';
+      sel.appendChild(o);
     });
     syncModeUI();
   }
 
   function syncModeUI() {
-    var seg = $('mode-segments');
-    if (seg) {
-      var btns = seg.querySelectorAll('.segment');
-      for (var i = 0; i < btns.length; i++) {
-        btns[i].classList.toggle('active', btns[i].dataset.mode === state.currentMode);
-      }
-    }
-    var badge = $('mode-badge');
-    if (badge) {
-      var m = null;
-      for (var j = 0; j < state.modes.length; j++) if (state.modes[j].id === state.currentMode) m = state.modes[j];
-      badge.textContent = m ? (m.name || m.id) : state.currentMode;
-    }
+    var sel = $('mode-select');
+    if (sel && sel.value !== state.currentMode) sel.value = state.currentMode;
   }
 
   function setMode(mode) {
@@ -766,40 +769,95 @@
   function renderPlaybooks() {
     var sel = $('playbook-select');
     if (!sel) return;
+    var prev = sel.value;
     sel.replaceChildren();
-    var none = document.createElement('option');
-    none.value = '';
-    none.textContent = '剧本：无';
-    sel.appendChild(none);
+    var auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = '自动匹配';
+    sel.appendChild(auto);
+    var off = document.createElement('option');
+    off.value = '__none__';
+    off.textContent = '不用剧本';
+    sel.appendChild(off);
     state.capabilities.playbooks.forEach(function (p) {
       var o = document.createElement('option');
       o.value = p.name || p.id || '';
       o.textContent = p.name || p.id || '未命名';
+      o.title = p.description || '';
       sel.appendChild(o);
     });
+    if (prev && (prev === '__none__' || prev === '' || state.capabilities.playbooks.some(function (p) {
+      return (p.name || p.id || '') === prev;
+    }))) {
+      sel.value = prev;
+    }
+  }
+
+  function skillsSummary() {
+    if (state.skillsMode === 'auto') return '自动';
+    if (state.skillsMode === 'none') return '0';
+    return String(state.selectedSkills.length);
+  }
+
+  function setSkillsMenu(open) {
+    var menu = $('skills-menu');
+    if (!menu) return;
+    menu.hidden = !open;
+    var btn = $('btn-skills');
+    if (btn) {
+      btn.classList.toggle('on', !!open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (open) renderSkills();
+  }
+
+  function setSkillsMode(mode) {
+    state.skillsMode = (mode === 'manual' || mode === 'none') ? mode : 'auto';
+    if (state.skillsMode !== 'manual') state.selectedSkills = [];
+    renderSkills();
   }
 
   function renderSkills() {
-    var box = $('skills-chips');
-    if (!box) return;
-    box.replaceChildren();
+    var list = $('skills-list');
     var skills = state.capabilities.skills || [];
-    if ($('skills-count')) $('skills-count').textContent = String(state.selectedSkills.length);
-    if (!skills.length) { box.appendChild(D.el('span', 'muted', '未发现技能')); return; }
+    if ($('skills-count')) $('skills-count').textContent = skillsSummary();
+    if ($('skills-auto')) $('skills-auto').classList.toggle('active', state.skillsMode === 'auto');
+    if ($('skills-none')) $('skills-none').classList.toggle('active', state.skillsMode === 'none');
+    if (!list) return;
+    var q = ((($('skills-search') || {}).value) || '').trim().toLowerCase();
+    list.replaceChildren();
+    if (!skills.length) {
+      list.appendChild(D.el('div', 'empty-mini', '未发现技能'));
+      return;
+    }
+    var shown = 0;
     skills.forEach(function (sk) {
-      var name = sk.name || sk.id;
-      var on = state.selectedSkills.indexOf(name) >= 0;
-      var chip = D.el('button', 'chip' + (on ? ' on' : ''), name);
-      chip.type = 'button';
-      chip.title = sk.description || '';
-      chip.addEventListener('click', function () {
+      var name = sk.name || sk.id || '';
+      if (q && ((name + ' ' + (sk.description || '')).toLowerCase().indexOf(q) < 0)) return;
+      shown += 1;
+      var row = D.el('button', 'skills-item' + (state.skillsMode === 'manual' && state.selectedSkills.indexOf(name) >= 0 ? ' on' : ''));
+      row.type = 'button';
+      row.setAttribute('role', 'option');
+      row.title = sk.description || '';
+      var box = D.el('span', 'skills-check', state.skillsMode === 'manual' && state.selectedSkills.indexOf(name) >= 0 ? '✓' : '');
+      row.appendChild(box);
+      var main = D.el('span', 'skills-item-main');
+      main.appendChild(D.el('span', 'skills-item-name', name));
+      if (sk.description) main.appendChild(D.el('span', 'skills-item-desc', sk.description));
+      row.appendChild(main);
+      row.addEventListener('click', function () {
+        if (state.skillsMode !== 'manual') {
+          state.skillsMode = 'manual';
+          state.selectedSkills = [];
+        }
         var i = state.selectedSkills.indexOf(name);
         if (i >= 0) state.selectedSkills.splice(i, 1); else state.selectedSkills.push(name);
-        chip.classList.toggle('on');
-        if ($('skills-count')) $('skills-count').textContent = String(state.selectedSkills.length);
+        if (!state.selectedSkills.length) state.skillsMode = 'none';
+        renderSkills();
       });
-      box.appendChild(chip);
+      list.appendChild(row);
     });
+    if (!shown) list.appendChild(D.el('div', 'empty-mini', '没有匹配的技能'));
   }
 
   /* ================= 消息渲染 ================= */
@@ -1010,6 +1068,7 @@
       case 'assistant_message': onMessage(sess, d); break;
       case 'tool_call': onToolCall(sess, d); break;
       case 'tool_result': onToolResult(sess, d); break;
+      case 'route': onRoute(sess, d, isCurrent); break;
       case 'approval_required': enqueueApproval(d, mapped, evTid); break;
       case 'approval_resolved': onApprovalResolved(d); break;
       case 'plan': onPlan(sess, d, isCurrent); break;
@@ -1461,14 +1520,158 @@
       }).catch(function () { /* 命名失败不影响任务 */ });
   }
 
+  /* ================= 输入框 / 命令：/ 指定剧本或技能 ================= */
+  var slashState = { open: false, index: 0, start: 0, items: [] };
+
+  function findPlaybookByName(name) {
+    var key = String(name || '').toLowerCase();
+    var list = state.capabilities.playbooks || [];
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].name || list[i].id || '').toLowerCase() === key) return list[i].name || list[i].id;
+    }
+    return null;
+  }
+
+  function findSkillByName(name) {
+    var key = String(name || '').toLowerCase();
+    var list = state.capabilities.skills || [];
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].name || list[i].id || '').toLowerCase() === key) return list[i].name || list[i].id;
+    }
+    return null;
+  }
+
+  function parseSlash(raw) {
+    var text = String(raw || '');
+    var playbook = null;
+    var skills = [];
+    var out = text.replace(/(^|[\s])[\/]([^\s]+)/g, function (all, lead, token) {
+      var name = token;
+      var explicitPb = name.indexOf('p:') === 0 ? name.slice(2) : '';
+      var explicitSk = name.indexOf('s:') === 0 ? name.slice(2) : '';
+      if (explicitPb) {
+        var pb = findPlaybookByName(explicitPb);
+        if (pb) { playbook = pb; return lead; }
+        return all;
+      }
+      if (explicitSk) {
+        var sk = findSkillByName(explicitSk);
+        if (sk && skills.indexOf(sk) < 0) skills.push(sk);
+        return sk ? lead : all;
+      }
+      var hitPb = findPlaybookByName(name);
+      if (hitPb) { playbook = hitPb; return lead; }
+      var hitSk = findSkillByName(name);
+      if (hitSk) { if (skills.indexOf(hitSk) < 0) skills.push(hitSk); return lead; }
+      return all; // 不认识的斜杠词保留给 Agent，不吞掉
+    });
+    return {
+      text: out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
+      playbook: playbook,
+      skills: skills
+    };
+  }
+
+  function slashCandidates(query) {
+    var q = String(query || '').toLowerCase();
+    function pick(list, kind, capacity) {
+      var out = [];
+      (list || []).forEach(function (item) {
+        if (out.length >= capacity) return;
+        var name = item.name || item.id || '';
+        if (!name) return;
+        if (q && (name + ' ' + (item.description || '')).toLowerCase().indexOf(q) < 0) return;
+        out.push({ kind: kind, name: name, desc: item.description || '' });
+      });
+      return out;
+    }
+    // 没输入时剧本/技能各给一半，避免「/」只看到剧本；有输入时合并后截断
+    if (!q) {
+      return pick(state.capabilities.playbooks, 'playbook', 8)
+        .concat(pick(state.capabilities.skills, 'skill', 8));
+    }
+    return pick(state.capabilities.playbooks, 'playbook', 8)
+      .concat(pick(state.capabilities.skills, 'skill', 8));
+  }
+
+  function renderSlashMenu() {
+    var menu = $('slash-menu');
+    if (!menu) return;
+    menu.replaceChildren();
+    if (!slashState.items.length) {
+      menu.appendChild(D.el('div', 'slash-empty', '没有匹配的剧本或技能'));
+      return;
+    }
+    slashState.items.forEach(function (it, i) {
+      var row = D.el('button', 'slash-item' + (i === slashState.index ? ' active' : ''));
+      row.type = 'button';
+      row.appendChild(D.el('span', 'slash-kind', it.kind === 'playbook' ? '剧本' : '技能'));
+      row.appendChild(D.el('span', 'slash-name', it.name));
+      if (it.desc) row.appendChild(D.el('span', 'slash-desc', it.desc.slice(0, 60)));
+      row.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        insertSlash(it);
+      });
+      menu.appendChild(row);
+    });
+  }
+
+  function openSlash(query, start) {
+    slashState.items = slashCandidates(query);
+    slashState.start = start;
+    slashState.index = Math.min(slashState.index, Math.max(0, slashState.items.length - 1));
+    slashState.open = true;
+    var menu = $('slash-menu');
+    if (menu) menu.hidden = false;
+    renderSlashMenu();
+  }
+
+  function closeSlash() {
+    slashState.open = false;
+    var menu = $('slash-menu');
+    if (menu) menu.hidden = true;
+  }
+
+  function insertSlash(item) {
+    var input = $('input');
+    if (!input) return;
+    var value = input.value || '';
+    var cursor = input.selectionStart == null ? value.length : input.selectionStart;
+    var before = value.slice(0, slashState.start);
+    var after = value.slice(cursor);
+    // 剧本用 /name（最自然），技能用 /s:name 避免与同名剧本冲突
+    var token = (item.kind === 'skill' ? '/s:' : '/') + item.name + ' ';
+    input.value = before + token + after.replace(/^\s+/, '');
+    var pos = (before + token).length;
+    try { input.setSelectionRange(pos, pos); } catch (e) { /* ignore */ }
+    closeSlash();
+    input.focus();
+  }
+
+  function updateSlashMenu() {
+    var input = $('input');
+    if (!input) return;
+    var cursor = input.selectionStart == null ? (input.value || '').length : input.selectionStart;
+    var before = (input.value || '').slice(0, cursor);
+    var match = /(?:^|[\s])\/([^\s]*)$/.exec(before);
+    if (!match) { closeSlash(); return; }
+    openSlash(match[1], cursor - match[1].length - 1);
+  }
+
   function sendMessage() {
     var ws = currentWorkspace();
     if (!ws) { D.toast('请先选择一个工作区', 'warn'); return; }
     var input = $('input');
     if (!input) return;
-    var text = (input.value || '').trim();
-    if (!text) { input.focus(); return; }
+    var parsed = parseSlash(input.value || '');
+    var text = parsed.text;
+    if (!text) {
+      D.toast('先写一个目标', 'warn');
+      input.focus();
+      return;
+    }
     input.value = '';
+    closeSlash();
     state.lastPrompt = text;
     setSending(true);
 
@@ -1484,12 +1687,20 @@
       : createSession(ws, text.slice(0, 30)).then(function (s) { return s ? s.id : null; });
 
     ensure.then(function (realSid) {
+      var selectPb = (($('playbook-select') || {}).value || '');
+      var playbook = parsed.playbook || selectPb || null;
+      if (playbook === '__none__') playbook = '__none__'; // 显式「不用剧本」传给后端，跳过自动路由
+      var skills;
+      if (parsed.skills.length) skills = parsed.skills.slice();
+      else if (state.skillsMode === 'manual') skills = state.selectedSkills.slice();
+      else if (state.skillsMode === 'none') skills = ['__none__'];
+      else skills = [];
       var body = {
         prompt: text,
         mode: state.currentMode,
         workspace: ws.path || '',
-        playbook: (($('playbook-select') || {}).value || '') || null,
-        skills: state.selectedSkills.slice()
+        playbook: playbook,
+        skills: skills
       };
       if (realSid) body.session_id = realSid;
       return api('/api/chat', { method: 'POST', body: JSON.stringify(body) }).then(function (task) {
@@ -2251,19 +2462,62 @@
     on('input', 'keydown', function (e) {
       // 中文输入法选词时的回车不应触发发送（isComposing / keyCode 229）
       if (e.isComposing || e.keyCode === 229) return;
+      if (slashState.open) return; // 斜杠菜单打开时 Enter/Tab 交给菜单处理
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
     });
     on('btn-cancel-task', 'click', cancelCurrent);
     on('btn-skills', 'click', function () {
-      var box = $('skills-chips');
-      if (!box) return;
-      box.hidden = !box.hidden;
-      $('btn-skills').classList.toggle('on', !box.hidden);
-      if (!box.hidden && !state.capabilities.skills.length) loadCapabilities();
+      var menu = $('skills-menu');
+      if (!menu) return;
+      var willOpen = menu.hidden;
+      setSkillsMenu(willOpen);
+      if (willOpen && !state.capabilities.skills.length) loadCapabilities();
     });
-    on('mode-segments', 'click', function (e) {
-      var b = e.target.closest ? e.target.closest('.segment') : null;
-      if (b && b.dataset.mode) setMode(b.dataset.mode);
+    on('skills-auto', 'click', function () { setSkillsMode('auto'); });
+    on('skills-none', 'click', function () { setSkillsMode('none'); });
+    on('skills-search', 'input', renderSkills);
+    on('mode-select', 'change', function () { setMode(val('mode-select')); });
+    on('playbook-select', 'change', function () { /* 只改本次发送的选择，不持久化 */ });
+
+    var inputEl = $('input');
+    if (inputEl) {
+      inputEl.addEventListener('input', updateSlashMenu);
+      inputEl.addEventListener('keydown', function (e) {
+        if (!slashState.open) return;
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          slashState.index = Math.min(slashState.index + 1, slashState.items.length - 1);
+          renderSlashMenu();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          slashState.index = Math.max(slashState.index - 1, 0);
+          renderSlashMenu();
+        } else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+          if (!slashState.items.length) {
+            // 没有候选项（比如输入的是 /usr/bin 这种路径）：关闭菜单，Enter 仍按发送处理
+            closeSlash();
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              sendMessage();
+            }
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          insertSlash(slashState.items[Math.min(slashState.index, slashState.items.length - 1)]);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          closeSlash();
+        }
+      });
+    }
+    document.addEventListener('mousedown', function (e) {
+      var target = e.target;
+      if (slashState.open && !(target.closest && target.closest('#slash-menu')) && target !== inputEl) {
+        closeSlash();
+      }
+      var dd = $('skills-dd');
+      if (dd && dd.contains(target) === false) setSkillsMenu(false);
     });
 
     // 审批

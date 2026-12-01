@@ -291,17 +291,47 @@ class AgentLoop(LoopRunner):
             self._emit(tid, "paused", {"step": 0, "next": 1, "reason": "manual"})
             return
 
-        # 4) 上下文组装：剧本路由 → render / inject / principles → system 前缀
-        playbook = task.get("playbook")
-        if not playbook:
+        # 4) 上下文组装：自动匹配（剧本 + 技能）→ render / inject / principles → system 前缀
+        #
+        # 「自动匹配」只在用户没有显式指定时发生：
+        # * 下拉选「自动」（playbook 空串）→ 路由剧本；选「不用」→ 发 __none__，不路由
+        # * 技能空数组 = 自动，["__none__"] = 明确不用；非空数组 = 手动指定
+        # * chat 模式不路由：纯对话不该被套上多阶段计划
+        playbook = str(task.get("playbook") or "")
+        explicit_none_pb = playbook == "__none__"
+        if explicit_none_pb:
+            playbook = ""
+        skills = [str(s) for s in (task.get("skills") or []) if s]
+        explicit_none_skills = "__none__" in skills
+        if explicit_none_skills:
+            skills = [s for s in skills if s != "__none__"]
+        auto_pb = not playbook and not explicit_none_pb and mode != "chat"
+        auto_sk = not skills and not explicit_none_skills and mode != "chat"
+        if auto_pb or auto_sk:
             try:
-                playbook = await self.ctx.capabilities.route(str(task.get("prompt") or ""))
+                routed = await self.ctx.capabilities.route_plan(
+                    str(task.get("prompt") or ""),
+                    need_playbook=auto_pb,
+                    need_skills=auto_sk,
+                )
             except Exception:  # noqa: BLE001  路由失败不影响主链路
-                playbook = None
-        task["playbook"] = playbook
+                routed = {"playbook": None, "skills": [], "source": "fallback"}
+            if auto_pb:
+                playbook = str(routed.get("playbook") or "")
+            if auto_sk:
+                skills = [str(s) for s in (routed.get("skills") or [])]
+            task["skills"] = skills
+            self._emit(tid, "route", {
+                "playbook": playbook or None,
+                "skills": skills,
+                "auto": True,
+                "source": routed.get("source") or "fallback",
+            })
+        task["playbook"] = playbook or None
+        task["skills"] = skills
         self._save(task)
 
-        skill_ctx = self._safe_str(lambda: self.ctx.capabilities.render(list(task.get("skills") or [])))
+        skill_ctx = self._safe_str(lambda: self.ctx.capabilities.render(list(skills)))
         brain_ctx = self._safe_str(
             lambda: self.ctx.brain.inject(str(task.get("workspace") or ""), str(task.get("prompt") or ""))
         )

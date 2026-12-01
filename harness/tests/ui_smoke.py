@@ -55,6 +55,34 @@ def main() -> int:
         badge = (page.text_content("#provider-badge") or "").strip()
         check(("OpenAI" in badge or "Anthropic" in badge) and "·" in badge, "顶栏显示接口与模型", badge)
 
+        # 2b) 输入区：模式/剧本下拉 + 技能下拉
+        if page.eval_on_selector("#input", "el => el.disabled"):
+            page.evaluate("""() => { const s = document.getElementById('workspace-select');
+              if (s && s.options.length > 1) { s.selectedIndex = 1; s.dispatchEvent(new Event('change')); } }""")
+            page.wait_for_timeout(300)
+        mode = page.input_value("#mode-select")
+        check(mode == "standard", "默认模式下拉为 Standard", mode)
+        pb_opts = page.eval_on_selector_all("#playbook-select option", "els => els.map(e => e.value)")
+        check("" in pb_opts and "__none__" in pb_opts, "剧本下拉含「自动匹配 / 不用剧本」", str(pb_opts[:3]))
+        page.click("#btn-skills")
+        page.wait_for_timeout(300)
+        check(page.is_visible("#skills-menu"), "技能下拉可打开")
+        check((page.text_content("#skills-count") or "").strip() in ("自动", "0") or
+              (page.text_content("#skills-count") or "").strip().isdigit(), "技能显示自动/计数", page.text_content("#skills-count"))
+        page.click("#btn-skills")
+        page.wait_for_timeout(200)
+
+        # 2c) / 命令：弹出剧本/技能清单，Esc 关闭
+        page.fill("#input", "/")
+        page.wait_for_timeout(400)
+        slash_items = page.eval_on_selector_all("#slash-menu .slash-item", "els => els.length")
+        check(page.is_visible("#slash-menu") and slash_items > 0, "/ 弹出剧本/技能菜单", f"{slash_items} 项")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        check(not page.is_visible("#slash-menu"), "Esc 关闭 / 菜单")
+        page.fill("#input", "")
+        page.wait_for_timeout(100)
+
         # 3) 审批风险分层（纯函数，暴露在 window.Brigade）
         risk_high = page.evaluate("() => window.Brigade.approvalRisk({tool:'builtin__run_command',arguments:{command:'rm -rf build'}}).level")
         risk_mid = page.evaluate("() => window.Brigade.approvalRisk({tool:'builtin__run_command',arguments:{command:'ls -la'}}).level")

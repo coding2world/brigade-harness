@@ -173,6 +173,48 @@ def _fallback_route(prompt: str, playbooks: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def _parse_route_json(content: str) -> dict[str, Any] | None:
+    """从模型回复里提取第一段 JSON 对象；解析失败返回 None。"""
+    import json as _json
+
+    text = content or ""
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = _json.loads(text[start : end + 1])
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _fallback_skills(prompt: str, skills: list[dict[str, Any]], limit: int = 3) -> list[str]:
+    """关键词兜底选技能：名字命中优先，其次描述命中；宁可少选，不硬塞。"""
+    import re as _re
+
+    text = (prompt or "").lower()
+    tokens = [tok for tok in _re.findall(r"[a-z0-9][a-z0-9_-]{2,}", text)]
+    scored: list[tuple[int, str]] = []
+    for cap in skills:
+        name = str(cap.get("name") or "").lower()
+        desc = str(cap.get("description") or "").lower()
+        if not name:
+            continue
+        score = 0
+        if name in text:
+            score += 5
+        for tok in tokens:
+            if tok in name:
+                score += 3
+            elif tok in desc:
+                score += 1
+        if score > 0:
+            scored.append((score, cap["name"]))
+    scored.sort(key=lambda row: (-row[0], row[1]))
+    return [name for _, name in scored[:limit]]
+
+
 class CapabilityRegistry:
     """能力注册表：构造时全量扫描，之后 reload / write / delete 自动重建索引。"""
 
@@ -530,6 +572,72 @@ class CapabilityRegistry:
         except Exception:  # noqa: BLE001
             pass
         return _fallback_route(prompt, playbooks)
+
+    async def route_plan(
+        self, prompt: str, *, need_playbook: bool = True, need_skills: bool = True
+    ) -> dict[str, Any]:
+        """一次调用同时给出「剧本建议 + 技能建议」（留空即自动匹配时用）。
+
+        返回 ``{"playbook": str|None, "skills": [str], "source": "llm"|"fallback"}``。
+        LLM 失败 / 超时 / 返回不可解析时退回关键词匹配，绝不阻塞任务。
+        """
+        playbooks = [c for c in self._caps if c["kind"] == "playbook" and c["enabled"]]
+        skills = [c for c in self._caps if c["kind"] == "skill" and c["enabled"]]
+        if not need_playbook:
+            playbooks = []
+        if not need_skills:
+            skills = []
+        text = (prompt or "").strip()
+        if not text or (not playbooks and not skills):
+            return {"playbook": None, "skills": [], "source": "fallback"}
+
+        result = {"playbook": None, "skills": [], "source": "fallback"}
+        try:
+            llm = getattr(self.ctx, "llm", None)
+            if llm is not None:
+                pb_lines = "\n".join(
+                    f"- {c['name']}: {(c.get('description') or '')[:80]}" for c in playbooks
+                ) or "（空）"
+                sk_lines = "\n".join(
+                    f"- {c['name']}: {(c.get('description') or '')[:60]}" for c in skills
+                ) or "（空）"
+                messages = [
+                    {
+                        "role": "system",
+                        "content": (
+                            "你是 Brigade Harness 的任务路由器。根据用户请求，从给定的剧本清单与技能清单里选："
+                            "最多 1 个剧本、最多 3 个技能；都不合适就留空。"
+                            "只输出一行 JSON，不要解释、不要代码块："
+                            '{"playbook": "剧本名或 null", "skills": ["技能名"]}'
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"剧本清单：\n{pb_lines}\n\n技能清单：\n{sk_lines}\n\n用户请求：\n{text}",
+                    },
+                ]
+                resp = await asyncio.wait_for(llm.chat(messages), timeout=15)
+                content = _content_text(resp)
+                parsed = _parse_route_json(content)
+                if parsed is not None:
+                    pb = _match_playbook(str(parsed.get("playbook") or ""), playbooks) if playbooks else None
+                    picked = []
+                    for raw in parsed.get("skills") or []:
+                        name = _match_playbook(str(raw), skills)
+                        if name and name not in picked:
+                            picked.append(name)
+                    result["playbook"] = pb
+                    result["skills"] = picked[:3]
+                    result["source"] = "llm"
+                    return result
+        except Exception:  # noqa: BLE001  路由失败不阻塞任务
+            pass
+
+        if playbooks:
+            result["playbook"] = _fallback_route(text, playbooks)
+        if skills:
+            result["skills"] = _fallback_skills(text, skills)
+        return result
 
     async def reload(self) -> dict[str, Any]:
         """异步重扫全部来源，重建内存索引。

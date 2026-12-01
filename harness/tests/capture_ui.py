@@ -63,9 +63,9 @@ def main():
         try:
             page.click("#btn-use-default-ws", timeout=5000)
             page.wait_for_timeout(900)
-            seg = page.query_selector('.segment[data-mode="chat"]')
-            if seg:
-                seg.click()
+            select = page.query_selector('#mode-select')
+            if select:
+                select.select_option('chat')
                 page.wait_for_timeout(300)
             box = page.query_selector("#input")
             if box:

@@ -75,6 +75,7 @@
             <span id="run-dot" class="run-dot"></span>
             <span id="run-title" class="run-title">运行中</span>
             <span id="run-step" class="run-meta mono"></span>
+            <span id="run-route" class="run-meta mono"></span>
             <span class="row-gap"></span>
             <span id="run-cost" class="run-meta mono"></span>
             <span id="run-time" class="run-meta mono">0s</span>
@@ -114,13 +115,30 @@
           <div id="composer" class="composer">
             <div class="composer-inner">
               <div class="composer-row">
-                <div class="row-caption">模式</div>
-                <div id="mode-segments" class="segments"></div>
-                <div class="row-gap"></div>
-                <select id="playbook-select" class="mini-select" aria-label="剧本"><option value="">剧本 · 无</option></select>
-                <button id="btn-skills" class="mini-btn" type="button"><span data-icon="spark"></span>技能<span id="skills-count" class="mini-count">0</span></button>
+                <label class="mini-field"><span>模式</span>
+                  <select id="mode-select" class="mini-select" aria-label="模式"></select>
+                </label>
+                <label class="mini-field"><span>剧本</span>
+                  <select id="playbook-select" class="mini-select" aria-label="剧本">
+                    <option value="">自动匹配</option>
+                    <option value="__none__">不用剧本</option>
+                  </select>
+                </label>
+                <div class="skills-dd" id="skills-dd">
+                  <button id="btn-skills" class="mini-btn" type="button" aria-haspopup="listbox" aria-expanded="false">技能<span id="skills-count" class="mini-count">自动</span></button>
+                  <div id="skills-menu" class="skills-menu" hidden>
+                    <div class="skills-menu-head"><input id="skills-search" type="search" placeholder="搜索技能" autocomplete="off"></div>
+                    <div id="skills-list" class="skills-menu-list" role="listbox" aria-multiselectable="true"></div>
+                    <div class="skills-menu-foot">
+                      <button id="skills-auto" class="btn-ghost" type="button">自动匹配</button>
+                      <button id="skills-none" class="btn-ghost" type="button">不用技能</button>
+                    </div>
+                  </div>
+                </div>
+                <span class="row-gap"></span>
+                <span class="composer-hint mono">/ 指定剧本或技能</span>
               </div>
-              <div id="skills-chips" class="skills-chips" hidden></div>
+              <div id="slash-menu" class="slash-menu" hidden role="listbox"></div>
               <div class="composer-box">
                 <textarea id="input" rows="3" placeholder="给 Agent 一个目标：文件、约束、验收标准" disabled></textarea>
                 <div class="composer-actions">

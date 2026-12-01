@@ -1230,3 +1230,72 @@ body {
   .session-empty { margin-top: 28px; padding: 0; }
   .se-prompts .prompt-item { flex: 1 1 100%; }
 }
+
+/* ---------- 输入区下拉：模式 / 剧本 / 技能 / 斜杠命令 ---------- */
+.composer-inner { position: relative; }
+.mini-field { display: inline-flex; align-items: center; gap: 6px; }
+.mini-field > span { font-size: 10.5px; color: var(--text-3); }
+.mini-field .mini-select { max-width: 160px; }
+.composer-hint { font-size: 10px; color: var(--text-3); }
+.skills-dd { position: relative; }
+.mini-btn.on { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.skills-menu {
+  position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 30;
+  width: 320px; max-width: min(86vw, 320px);
+  background: var(--panel); border: 1px solid var(--border-2); border-radius: 10px;
+  box-shadow: var(--shadow-2); padding: 8px;
+}
+.skills-menu-head input {
+  width: 100%; border: 1px solid var(--border); background: var(--panel-2);
+  border-radius: 6px; padding: 5px 8px; font-size: 12px; outline: none;
+}
+.skills-menu-head input:focus { border-color: var(--accent); }
+.skills-menu-list { max-height: 240px; overflow-y: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 1px; }
+.skills-item {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left;
+  border: 0; background: transparent; border-radius: 6px; padding: 6px 7px; cursor: pointer;
+}
+.skills-item:hover { background: var(--panel-2); }
+.skills-item.on { background: var(--accent-soft); }
+.skills-check {
+  flex: 0 0 14px; width: 14px; height: 14px; border: 1px solid var(--border-2);
+  border-radius: 3px; font-size: 10px; line-height: 12px; text-align: center; color: var(--accent);
+}
+.skills-item.on .skills-check { border-color: var(--accent); }
+.skills-item-main { min-width: 0; display: flex; flex-direction: column; }
+.skills-item-name { font-size: 12px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skills-item-desc { font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skills-menu-foot { display: flex; gap: 6px; border-top: 1px solid var(--border); padding-top: 7px; }
+.skills-menu-foot .btn-ghost { flex: 1; justify-content: center; font-size: 11px; padding: 4px 6px; }
+.skills-menu-foot .btn-ghost.active { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+
+.slash-menu {
+  position: absolute; left: 0; right: 0; bottom: calc(100% - 4px); z-index: 31;
+  background: var(--panel); border: 1px solid var(--border-2); border-radius: 10px;
+  box-shadow: var(--shadow-2); padding: 6px; max-height: 300px; overflow-y: auto;
+}
+.slash-item {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left;
+  border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; cursor: pointer;
+}
+.slash-item:hover, .slash-item.active { background: var(--panel-2); }
+.slash-kind {
+  flex: 0 0 auto; font-size: 9.5px; color: var(--text-3);
+  border: 1px solid var(--border); border-radius: 3px; padding: 0 4px;
+}
+.slash-name { font-size: 12px; font-family: var(--mono); }
+.slash-desc { font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slash-empty { font-size: 11.5px; color: var(--text-3); padding: 8px; }
+
+@media (max-width: 700px) {
+  .composer-hint { display: none; }
+  .mini-field > span { display: none; }
+  .mini-field { flex: 1 1 auto; }
+  .mini-field .mini-select { width: 100%; max-width: none; }
+  .skills-menu { width: min(92vw, 340px); left: auto; right: 0; }
+  .slash-menu { left: -2px; right: -2px; }
+}
+@media (max-width: 700px) {
+  .skills-dd { flex: 1 1 100%; }
+  .skills-dd > .mini-btn { width: 100%; justify-content: space-between; }
+}
