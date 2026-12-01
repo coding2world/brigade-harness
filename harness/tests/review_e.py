@@ -192,6 +192,14 @@ def wait_idle(page, ms=400):
     page.wait_for_timeout(ms)
 
 
+def open_playbooks(page) -> None:
+    """剧本管理已并入插件市场：进市场 → 切「剧本」分支（右栏即我的剧本）。"""
+    page.click('#nav button[data-view="market"]')
+    wait_idle(page, 500)
+    page.click('#market-kind-filter button[data-kind="playbook"]')
+    wait_idle(page, 900)
+
+
 # ---------------------------------------------------------------- 测试主体
 def make_fixtures() -> dict:
     fx = {"sessions": [], "playbook": None, "note": None, "schedules": []}
@@ -285,7 +293,7 @@ def test_render_xss(page) -> None:
     }
 
     # 剧本页：步骤预览 / 描述
-    page.click('button[data-view="playbooks"]')
+    open_playbooks(page)
     wait_idle(page, 1000)
     pb = page.evaluate(
         """() => {
@@ -305,7 +313,7 @@ def test_render_xss(page) -> None:
 
 
 def test_playbook_ui(page) -> None:
-    page.click('button[data-view="playbooks"]')
+    open_playbooks(page)
     wait_idle(page, 800)
     before = page.evaluate("() => document.querySelectorAll('.pb-card').length")
 
@@ -379,7 +387,7 @@ def test_playbook_ui(page) -> None:
     page.evaluate("() => { const s=document.getElementById('playbook-select'); if(s) s.value=''; }")
 
     # 删除（二次确认）
-    page.click('button[data-view="playbooks"]')
+    open_playbooks(page)
     wait_idle(page, 900)
     page.evaluate(
         """() => {
@@ -1093,7 +1101,7 @@ def test_mobile(browser, fx) -> None:
     attach(page, "mobile")
     page.goto(BASE + "/", wait_until="domcontentloaded")
     wait_idle(page, 1500)
-    views = ["chat", "memory", "market", "playbooks", "schedules"]
+    views = ["chat", "memory", "market", "schedules"]
     for v in views:
         page.evaluate(
             """(v) => {
@@ -1148,7 +1156,7 @@ def test_desktop_views(browser) -> None:
     attach(page, "desktop")
     page.goto(BASE + "/", wait_until="domcontentloaded")
     wait_idle(page, 1500)
-    for v in ["chat", "memory", "market", "playbooks", "schedules"]:
+    for v in ["chat", "memory", "market", "schedules"]:
         page.evaluate(
             """(v) => {
           const btn = document.querySelector('#nav button[data-view="'+v+'"]');

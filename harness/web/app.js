@@ -1618,7 +1618,6 @@
     var playbookCount = all.filter(function (x) { return x.kind === 'playbook'; }).length;
     if ($('branch-plugin-count')) $('branch-plugin-count').textContent = String(pluginCount);
     if ($('branch-playbook-count')) $('branch-playbook-count').textContent = String(playbookCount);
-    if ($('installed-title')) $('installed-title').textContent = kind === 'playbook' ? '已添加剧本' : '已安装插件';
     var items = all.filter(function (it) {
       if ((it.kind || 'plugin') !== kind) return false;
       if (!q) return true;
@@ -1672,9 +1671,24 @@
   }
 
   function renderInstalled() {
+    var isPlaybook = (state.market.kind || 'plugin') === 'playbook';
+    var pluginBox = $('market-installed-plugins');
+    var mineBox = $('market-mine');
+    if (pluginBox) pluginBox.hidden = isPlaybook;
+    if (mineBox) mineBox.hidden = !isPlaybook;
+    // 剧本分支：目录在上、我的剧本整行铺开（剧本卡片多，320px 侧栏放不下）
+    var cols = document.querySelector('.market-cols');
+    if (cols) cols.classList.toggle('market-cols--pb', isPlaybook);
+    if (isPlaybook) {
+      // 剧本分支右栏 = 「我的剧本」：直接复用剧本管理页的列表（本地可编辑，插件内只读）
+      var page = window.PlaybooksPage;
+      if (page && typeof page.onShow === 'function') {
+        try { page.onShow(); } catch (e) { console.warn('[PlaybooksPage.onShow]', e); }
+      }
+      return;
+    }
     var box = $('installed-list');
     if (!box) return;
-    if ((state.market.kind || 'plugin') === 'playbook') { renderInstalledPlaybooks(box); return; }
     var arr = state.market.installed || [];
     if ($('installed-count')) $('installed-count').textContent = String(arr.length);
     box.replaceChildren();
@@ -1699,32 +1713,6 @@
       un.type = 'button';
       un.addEventListener('click', function () { uninstallPlugin(p); });
       actions.appendChild(un);
-      item.appendChild(actions);
-      box.appendChild(item);
-    });
-  }
-
-  function renderInstalledPlaybooks(box) {
-    // 剧本分支的「已添加」列表：从目录里 installed=true 的剧本派生（无独立插件记录）
-    var pbs = (state.market.catalog || []).filter(function (x) {
-      return x.kind === 'playbook' && x.installed;
-    });
-    if ($('installed-count')) $('installed-count').textContent = String(pbs.length);
-    box.replaceChildren();
-    if (!pbs.length) { box.appendChild(D.el('div', 'empty-mini', '尚未添加剧本')); return; }
-    pbs.forEach(function (p) {
-      var item = D.el('div', 'inst-item');
-      var top = D.el('div', 'inst-top');
-      top.appendChild(D.el('span', 'inst-name', p.name || p.id || '未命名'));
-      item.appendChild(top);
-      if (p.description) item.appendChild(D.el('div', 'cc-desc', p.description));
-      var actions = D.el('div', 'inst-actions');
-      actions.appendChild(D.el('span', 'muted', '已加入剧本库'));
-      actions.appendChild(D.el('span', 'row-gap'));
-      var rm = D.el('button', 'btn-danger-ghost', '移除');
-      rm.type = 'button';
-      rm.addEventListener('click', function () { removePlaybook(p, rm); });
-      actions.appendChild(rm);
       item.appendChild(actions);
       box.appendChild(item);
     });
@@ -1817,7 +1805,7 @@
   /* ================= 视图与右栏折叠 ================= */
   function setView(view) {
     state.view = view;
-    ['chat', 'memory', 'market', 'playbooks', 'schedules'].forEach(function (v) {
+    ['chat', 'memory', 'market', 'schedules'].forEach(function (v) {
       var node = $('view-' + v);
       if (node) node.classList.toggle('active', v === view);
     });
@@ -1826,9 +1814,6 @@
     applyRightbar();
     if (view === 'memory') loadMemory();
     if (view === 'market') loadMarket();
-    if (view === 'playbooks' && window.PlaybooksPage && typeof window.PlaybooksPage.onShow === 'function') {
-      try { window.PlaybooksPage.onShow(); } catch (e) { console.warn('[PlaybooksPage.onShow]', e); }
-    }
     if (view === 'schedules' && window.SchedulesPage && typeof window.SchedulesPage.onShow === 'function') {
       try { window.SchedulesPage.onShow(); } catch (e) { console.warn('[SchedulesPage.onShow]', e); }
     }

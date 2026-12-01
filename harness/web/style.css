@@ -595,6 +595,16 @@ body.rb-hidden #rightbar { display: none; }
 /* ---------------- 剧本页 ---------------- */
 .pb-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pb-head-actions .inline-search input { width: 150px; }
+.pb-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.pb-toolbar .inline-search { flex: 1 1 130px; min-width: 0; }
+.pb-toolbar .inline-search input { width: 100%; }
+.pb-toolbar .btn-ghost, .pb-toolbar .btn-primary { padding: 5px 10px; font-size: 11.5px; }
+.pb-list-narrow { grid-template-columns: 1fr; max-width: none; margin: 0; }
+.market-cols--pb { display: block; }
+.market-cols--pb .market-installed { margin-top: 18px; }
+.market-cols--pb .pb-list-narrow {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
 .pb-list, .sch-list {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 12px; max-width: 1200px; width: 100%; margin: 0 auto; align-items: start;

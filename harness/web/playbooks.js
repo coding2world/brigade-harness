@@ -139,6 +139,7 @@
   function render() {
     var box = $('pb-list');
     if (!box) return;
+    if ($('mine-count')) setText('mine-count', String(items.length));
     box.replaceChildren();
     if (loading) { box.appendChild(stateNode('正在加载剧本…')); return; }
     if (errorMsg) {
@@ -335,7 +336,7 @@
       b.setView('chat');
     } else {
       /* 兜底：直接切换视图 class */
-      ['chat', 'memory', 'market', 'playbooks', 'schedules'].forEach(function (v) {
+      ['chat', 'memory', 'market', 'schedules'].forEach(function (v) {
         var n = $('view-' + v);
         if (n) n.classList.toggle('active', v === 'chat');
       });

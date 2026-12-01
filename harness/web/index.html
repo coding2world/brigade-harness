@@ -32,7 +32,6 @@
         <button type="button" data-view="chat" class="active"><span data-icon="chat"></span><span>对话</span></button>
         <button type="button" data-view="memory"><span data-icon="brain"></span><span>记忆</span><i id="memory-dot" class="nav-dot" hidden></i></button>
         <button type="button" data-view="market"><span data-icon="store"></span><span>插件市场</span></button>
-        <button type="button" data-view="playbooks"><span data-icon="book"></span><span>剧本</span></button>
         <button type="button" data-view="schedules"><span data-icon="clock"></span><span>定时任务</span></button>
         <button type="button" data-view="settings"><span data-icon="settings"></span><span>设置</span></button>
       </nav>
@@ -145,7 +144,7 @@
         <!-- ---------- 插件市场页 ---------- -->
         <div id="view-market" class="view page-view">
           <div class="page-head">
-            <div><h2>插件市场</h2><p class="page-sub">两个分支：插件（技能 / 子代理 / MCP）与剧本（可复用任务流程）</p></div>
+            <div><h2>插件市场</h2><p class="page-sub">插件与剧本统一入口：从市场源安装，或直接管理「我的剧本」</p></div>
             <button id="btn-market-refresh" class="btn-ghost" type="button"><span data-icon="refresh"></span>刷新</button>
           </div>
           <div class="card market-top">
@@ -172,23 +171,21 @@
               <div id="catalog-grid" class="catalog-grid"></div>
             </div>
             <div class="market-installed">
-              <div class="section-head"><span><span id="installed-title">已安装插件</span> <span id="installed-count" class="count-pill small">0</span></span></div>
-              <div id="installed-list" class="installed-list"></div>
+              <div id="market-installed-plugins">
+                <div class="section-head"><span>已安装插件 <span id="installed-count" class="count-pill small">0</span></span></div>
+                <div id="installed-list" class="installed-list"></div>
+              </div>
+              <div id="market-mine" hidden>
+                <div class="section-head"><span>我的剧本 <span id="mine-count" class="count-pill small">0</span></span></div>
+                <div class="pb-toolbar">
+                  <label class="inline-search"><span data-icon="search"></span><input id="pb-search" type="text" placeholder="搜索剧本…" aria-label="搜索剧本"></label>
+                  <button id="btn-pb-reload" class="btn-ghost" type="button"><span data-icon="refresh"></span>重载</button>
+                  <button id="btn-pb-new" class="btn-primary" type="button"><span data-icon="plus"></span>新建</button>
+                </div>
+                <div id="pb-list" class="pb-list pb-list-narrow"></div>
+              </div>
             </div>
           </div>
-        </div>
-
-        <!-- ---------- 剧本页 ---------- -->
-        <div id="view-playbooks" class="view page-view">
-          <div class="page-head">
-            <div><h2>剧本</h2><p class="page-sub">管理可复用的任务流程：Markdown 正文用 - [ ] 或 1. 编号定义步骤</p></div>
-            <div class="pb-head-actions">
-              <label class="inline-search"><span data-icon="search"></span><input id="pb-search" type="text" placeholder="搜索剧本…" aria-label="搜索剧本"></label>
-              <button id="btn-pb-new" class="btn-primary" type="button"><span data-icon="plus"></span>新建剧本</button>
-              <button id="btn-pb-reload" class="btn-ghost" type="button"><span data-icon="refresh"></span>重载</button>
-            </div>
-          </div>
-          <div id="pb-list" class="pb-list"></div>
         </div>
 
         <!-- ---------- 定时任务页 ---------- -->
