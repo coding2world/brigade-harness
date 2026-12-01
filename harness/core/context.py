@@ -10,6 +10,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from core.events import EventBus
     from core.llm import LLMClient
     from core.protocols import (
+        AuthProvider,
         BrainProvider,
         CapabilityProvider,
         LoopRunner,
@@ -33,6 +34,7 @@ class Context:
         self.server_bind: dict[str, Any] = {}
 
         # 由 app.py 按依赖顺序注入
+        self.auth: "AuthProvider | None" = None
         self.capabilities: "CapabilityProvider | None" = None
         self.brain: "BrainProvider | None" = None
         self.tools: "ToolExecutor | None" = None

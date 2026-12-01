@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from core import util
+from core import models, util
 
 from . import cron
 
@@ -177,14 +177,16 @@ def _normalize_action(raw: Any) -> dict[str, Any]:
 class ScheduleStore:
     """``schedules.json`` 的持久化领域对象：内存缓存 + :func:`util.atomic_write_json`。"""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, owner_id: str = models.LOCAL_OWNER_ID) -> None:
         self.path: Path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # 新建定时任务默认记在当前实例所有者名下（S1 为管理员，S2 换登录用户）
+        self.owner_id: str = str(owner_id or models.LOCAL_OWNER_ID)
         self._rows: list[dict[str, Any]] = self._load()
 
     def _load(self) -> list[dict[str, Any]]:
-        """安全读取；文件损坏 / 结构异常一律降级为空列表且不抛异常。"""
-        data = util.read_json(self.path, {"schedules": []})
+        """安全读取；文件损坏时从最近快照恢复，结构异常降级为空列表。"""
+        data = util.read_json_recover(self.path, {"schedules": []})
         if isinstance(data, list):  # 兼容顶层直接是数组的旧格式
             raw_rows: Any = data
         elif isinstance(data, dict):
@@ -196,8 +198,8 @@ class ScheduleStore:
         return [row for row in raw_rows if isinstance(row, dict) and row.get("id")]
 
     def _save(self) -> None:
-        """原子写盘。"""
-        util.atomic_write_json(self.path, {"schedules": self._rows})
+        """原子写盘；写前滚动 20 份快照（FR-17）。"""
+        util.atomic_write_json(self.path, {"schedules": self._rows}, snapshot=True)
 
     def _find(self, sid: str) -> dict[str, Any] | None:
         """按 id 找到内存中的原始记录（供原地修改）。"""
@@ -232,6 +234,7 @@ class ScheduleStore:
         stamp = util.now()
         row: dict[str, Any] = {
             "id": util.uid("sch_"),
+            "owner_id": self.owner_id,
             "name": name,
             "enabled": util.as_bool(raw.get("enabled"), True),
             "trigger": trigger,

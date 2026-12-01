@@ -14,7 +14,11 @@ PROJECT_ROOT = ROOT.parent                            # brigade/
 WORKSPACE = PROJECT_ROOT / "workspace"                 # 复用 v1 资产，禁止写 config.yaml
 V1_CONFIG = WORKSPACE / "config.yaml"
 SETTINGS = ROOT / "workspace" / "settings.json"
-RUNTIME_DIR = ROOT / ".runtime"
+
+# 运行数据目录：默认 harness/.runtime；``HARNESS_RUNTIME_DIR`` 可指向副本。
+# 用途：① 迁移演练（migrate.py --root 之外的一种方式）；② 测试套件隔离，
+# 避免「回归脚本要起进程抢锁」与「本机正在跑的实例」互相拦截。
+RUNTIME_DIR = Path(os.environ.get("HARNESS_RUNTIME_DIR") or (ROOT / ".runtime"))
 
 DEFAULTS: dict[str, Any] = {
     "llm": {

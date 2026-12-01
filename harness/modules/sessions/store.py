@@ -169,6 +169,16 @@ class SessionStore:
 
         self.approval_timeout = _APPROVAL_TIMEOUT
 
+    # ================================================================ 归属
+    def _owner_id(self) -> str:
+        """当前写入归属：有 auth 模块时用管理员 id，否则退回本机常量。
+
+        S2 接入票据后，这里会变成「当前登录用户」；现在只有一个部署口令，
+        新建对象一律记到管理员名下（迁移也是这么补存量数据的）。
+        """
+        auth = getattr(self.ctx, "auth", None)
+        return str(getattr(auth, "admin_id", "") or models.LOCAL_OWNER_ID)
+
     # ================================================================ 内部
     def _emit(self, task_id: str, event: str, data: dict[str, Any]) -> None:
         """安全发事件：任何失败都不得影响主流程。"""
@@ -180,8 +190,8 @@ class SessionStore:
             return
 
     def _load_sessions(self) -> dict[str, Any]:
-        """安全读取 sessions.json；结构异常时补全为 ``{"sessions": []}``。"""
-        data = util.read_json(self.sessions_path, {"sessions": []})
+        """安全读取 sessions.json；损坏时从最近快照恢复（保留 .corrupt.<ts>）。"""
+        data = util.read_json_recover(self.sessions_path, {"sessions": []})
         if not isinstance(data, dict):
             return {"sessions": []}
         if not isinstance(data.get("sessions"), list):
@@ -190,12 +200,12 @@ class SessionStore:
         return data
 
     def _save_sessions(self, store: dict[str, Any]) -> None:
-        """原子写回 sessions.json。"""
-        util.atomic_write_json(self.sessions_path, store)
+        """原子写回 sessions.json；写前滚动 20 份快照（FR-17）。"""
+        util.atomic_write_json(self.sessions_path, store, snapshot=True)
 
     def _load_workspaces(self) -> dict[str, Any]:
-        """安全读取 workspaces.json；结构异常时补全为 ``{"workspaces": []}``。"""
-        data = util.read_json(self.workspaces_path, {"workspaces": []})
+        """安全读取 workspaces.json；损坏时从最近快照恢复。"""
+        data = util.read_json_recover(self.workspaces_path, {"workspaces": []})
         if not isinstance(data, dict):
             return {"workspaces": []}
         if not isinstance(data.get("workspaces"), list):
@@ -204,8 +214,8 @@ class SessionStore:
         return data
 
     def _save_workspaces(self, store: dict[str, Any]) -> None:
-        """原子写回 workspaces.json。"""
-        util.atomic_write_json(self.workspaces_path, store)
+        """原子写回 workspaces.json；写前滚动快照。"""
+        util.atomic_write_json(self.workspaces_path, store, snapshot=True)
 
     def _task_path(self, tid: str) -> Path | None:
         """由 task_id 得到任务文件路径；文件名不安全时返回 ``None``。"""
@@ -262,12 +272,17 @@ class SessionStore:
         return None
 
     def create(self, data: dict[str, Any]) -> dict[str, Any]:
-        """新建会话：用 ``core.models.new_session`` 补齐全部字段并落盘。"""
+        """新建会话：用 ``core.models.new_session`` 补齐全部字段并落盘。
+
+        S1 起每个会话都带 ``owner_id``；当前写入管理员 id，S2 换成登录用户。
+        """
         raw = self._clean(data)
         if not raw.get("title"):
             raw["title"] = "新会话"
         if not raw.get("mode"):
             raw["mode"] = "standard"
+        if not raw.get("owner_id"):
+            raw["owner_id"] = self._owner_id()
 
         session = models.new_session(raw)
         with self._lock:
@@ -336,14 +351,15 @@ class SessionStore:
         added = [dict(w) for w in self._load_workspaces()["workspaces"]]
         return [default, *added]
 
-    def add_workspace(self, path: str, name: str = "", added_by: str = "admin") -> dict[str, Any]:
+    def add_workspace(self, path: str, name: str = "", added_by: str = "") -> dict[str, Any]:
         """添加工作区：先过路径白名单，再按 resolve 后的路径去重。
 
-        ``added_by`` 现在恒为 ``admin``（尚无身份体系）；v2.1 接入成员后改为真实 user_id，
-        用于「共享工作区 / 私有工作区」的可见性判断（PRD FR-06）。
+        ``added_by`` 记真实 user_id（S1 起为管理员 id；``system`` 保留给隐式 default）。
+        共享可见性由 ``shared`` 决定，S2 接登录后再按成员过滤（PRD FR-06）。
         """
         resolved = validate_workspace_path(path)
         str_path = str(resolved)
+        owner = str(added_by or "").strip() or self._owner_id()
 
         with self._lock:
             store = self._load_workspaces()
@@ -357,7 +373,7 @@ class SessionStore:
                 "name": str(name or resolved.name),
                 "path": str_path,
                 "added_at": util.now(),
-                "added_by": str(added_by or "admin"),
+                "added_by": owner,
                 "shared": True,
             }
             store["workspaces"].append(workspace)

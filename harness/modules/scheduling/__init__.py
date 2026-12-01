@@ -28,7 +28,11 @@ class Scheduler(SchedulerProvider):
 
     def __init__(self, ctx: Context) -> None:
         self.ctx: Context = ctx
-        self._store: ScheduleStore = ScheduleStore(Path(ctx.runtime_dir) / "schedules.json")
+        auth = getattr(ctx, "auth", None)
+        owner_id = str(getattr(auth, "admin_id", "") or "u_admin")
+        self._store: ScheduleStore = ScheduleStore(
+            Path(ctx.runtime_dir) / "schedules.json", owner_id=owner_id
+        )
         self._tick_seconds: int = 20
         self._tick_task: asyncio.Task | None = None
         # 触发产生的后台任务强引用，避免被 GC 提前回收

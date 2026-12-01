@@ -7,10 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# 隔离 runtime：本套件会 import app（模块级 create_app 会抢单实例锁），
+# 不能和本机正在运行的真实实例抢同一份 .runtime；冒烟只验证装配与端点。
+os.environ.setdefault("HARNESS_RUNTIME_DIR", tempfile.mkdtemp(prefix="smoke_runtime_"))
 
 from core import config, events, llm  # noqa: E402
 from core.context import Context  # noqa: E402

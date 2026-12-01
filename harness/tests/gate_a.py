@@ -6,7 +6,11 @@
 2. 非回环监听未经显式确认必须拒绝启动（进程级，非函数级）。
 3. 工作区拒绝范围过大的路径（/、/Users、/etc、~），并且走 API 时返回 400。
 4. 已有实例持锁时，第二个进程必须拒绝启动并说明是谁占着。
-5. 本 Sprint 没有改数据结构：存量 sessions/workspaces 仍然原样可读。
+5. 存量数据完整：`sessions.json` / `workspaces.json` 可读，且归属字段与 schema 版本一致
+   （v1 无 owner_id，v2 每条都有）。
+
+本套件的锁测试在一次性临时 runtime 上跑（`HARNESS_RUNTIME_DIR`），
+因此本机同时跑着一个真实实例时也能执行；存量数据检查仍读真实的 `harness/.runtime`。
 """
 from __future__ import annotations
 
@@ -21,6 +25,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
+
+# 本套件要起子进程抢单实例锁，又不能和「本机正在跑的真实实例」抢同一份 .runtime。
+# 用 HARNESS_RUNTIME_DIR 指向一次性临时目录：断言的是锁与暴露面本身，与真实数据无关。
+REAL_RUNTIME = ROOT / ".runtime"
+if not os.environ.get("HARNESS_RUNTIME_DIR"):
+    os.environ["HARNESS_RUNTIME_DIR"] = tempfile.mkdtemp(prefix="gate_a_runtime_")
 
 from core import config  # noqa: E402
 from core.lock import InstanceLock  # noqa: E402
@@ -227,18 +237,34 @@ def test_single_instance() -> None:
 
 # ---------------------------------------------------------------- 5. 存量数据
 def test_existing_data_intact() -> None:
-    print("\n[5] 本 Sprint 未改动存量数据结构")
-    sessions_path = config.RUNTIME_DIR / "sessions.json"
+    print("\n[5] 存量数据完整，归属字段与 schema 版本一致")
+    sessions_path = REAL_RUNTIME / "sessions.json"
     data = json.loads(sessions_path.read_text(encoding="utf-8")) if sessions_path.exists() else {}
     items = data.get("sessions") or []
     check(isinstance(items, list), "sessions.json 可正常解析", f"{len(items)} 条会话")
-    check(all("owner_id" not in s for s in items),
-          "尚未写入 owner_id（多归属改造属 v2.1，本期不动数据）")
 
-    workspaces_path = config.RUNTIME_DIR / "workspaces.json"
+    # S1 之前存量没有 owner_id；迁移（schema v2）之后每条都必须有。
+    # 两种情况都合法，但「版本说迁了、数据却没有」必须报出来。
+    version = 1
+    schema_path = REAL_RUNTIME / "schema_version.json"
+    if schema_path.exists():
+        try:
+            version = int(json.loads(schema_path.read_text(encoding="utf-8")).get("version") or 1)
+        except (OSError, ValueError, TypeError):
+            version = 1
+    if version >= 2:
+        check(all(str(s.get("owner_id") or "").strip() for s in items),
+              "schema v2：每条会话都有 owner_id")
+    else:
+        check(all("owner_id" not in s for s in items),
+              "schema v1：存量尚未写入 owner_id（迁移会补）")
+
+    workspaces_path = REAL_RUNTIME / "workspaces.json"
     ws = json.loads(workspaces_path.read_text(encoding="utf-8")) if workspaces_path.exists() else {}
-    check(isinstance(ws.get("workspaces"), list), "workspaces.json 可正常解析",
-          f"{len(ws.get('workspaces') or [])} 条工作区")
+    entries = ws.get("workspaces") or []
+    check(isinstance(entries, list), "workspaces.json 可正常解析", f"{len(entries)} 条工作区")
+    check(all(w.get("added_by") for w in entries if isinstance(w, dict)),
+          "每条工作区都有 added_by（schema v2 起为真实 user_id）")
 
 
 def main() -> int:

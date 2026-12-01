@@ -22,14 +22,24 @@ def ck(ok: bool, label: str) -> None:
 
 
 def wait_ready() -> None:
-    for _ in range(40):
+    for _ in range(60):
         try:
-            if httpx.get(B + "/api/health", timeout=2).status_code == 200:
+            resp = httpx.get(B + "/api/health", timeout=2)
+            if resp.status_code == 200:
+                data = resp.json()
+                # S0 起 health 带 exposure 字段；没有说明 3080 上跑的是旧进程，
+                # 继续测只会得到「旧代码通过」的假绿。
+                if "exposure" not in data:
+                    raise SystemExit(
+                        "3080 上运行的是旧代码（health 无 exposure 字段），请先重启到当前版本再跑回归"
+                    )
                 return
+        except SystemExit:
+            raise
         except Exception:  # noqa: BLE001
             pass
         time.sleep(1)
-    raise SystemExit("服务未就绪")
+    raise SystemExit("服务未就绪：3080 无响应（回归脚本会尝试临时启动一个实例）")
 
 
 def test_cron() -> None:

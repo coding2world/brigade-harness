@@ -26,8 +26,9 @@ from core import config, events, llm  # noqa: E402
 from core.context import Context  # noqa: E402
 from core.lock import InstanceLock, InstanceLockError  # noqa: E402
 
-# 装配顺序：无依赖 → 有依赖
+# 装配顺序：无依赖 → 有依赖（auth 放最前：迁移与 owner 缺省值都引用管理员 id）
 MODULE_ORDER = [
+    ("auth", "auth"),
     ("capabilities", "capabilities"),
     ("brain", "brain"),
     ("tools", "tools"),
@@ -102,12 +103,16 @@ def verify_exposure(host: str) -> None:
     raise SystemExit(2)
 
 
-def print_banner(host: str, port: int) -> None:
-    """启动横幅：把「谁能访问、成员几个、解释器开没开」说清楚。"""
+def print_banner(host: str, port: int, ctx: Context | None = None) -> None:
+    """启动横幅：把「谁能访问、成员几个、口令设没设、解释器开没开」说清楚。"""
     cfg = config.load()
     lan = not is_loopback(host)
     interp = config.allow_interpreters(cfg.get("execution"))
     urls = lan_addresses(port) if lan else [f"http://{host}:{port}/"]
+
+    auth = getattr(ctx, "auth", None) if ctx is not None else None
+    members = len(auth.members()) if auth is not None else 1
+    password_set = bool(auth.has_password()) if auth is not None else False
 
     scope = "局域网可访问（同网段任何设备都能打开）" if lan else "仅本机（其他设备打不开）"
     bar = "=" * 64
@@ -116,7 +121,8 @@ def print_banner(host: str, port: int) -> None:
         print(f"   访问地址    {url}")
     print(f"   监听        {host}:{port}")
     print(f"   暴露范围    {scope}")
-    print(f"   成员        1（暂无身份体系，v2.1 接入多人）")
+    print(f"   成员        {members}（管理员 id: {getattr(auth, 'admin_id', 'u_admin')}）")
+    print(f"   访问口令    {'已设置' if password_set else '未设置（设置入口在 S2 登录页）'}")
     print(f"   解释器执行  {'已开启（每次仍需审批）' if interp else '已关闭'}")
     print(f"   运行数据    {config.RUNTIME_DIR}")
     if lan:
@@ -200,6 +206,7 @@ def create_app():
                 await sched.stop()
 
     app = FastAPI(title="Brigade Harness", version="2.0.0", lifespan=lifespan)
+    app.state.ctx = ctx  # 供启动横幅/测试读取装配结果（含 auth 成员数）
     app.include_router(build_router(ctx))
 
     @app.exception_handler(Exception)
@@ -219,5 +226,5 @@ if __name__ == "__main__":
     import uvicorn
 
     host, port = resolve_bind()
-    print_banner(host, port)
+    print_banner(host, port, getattr(app.state, "ctx", None))
     uvicorn.run(app, host=host, port=port, log_level="info")

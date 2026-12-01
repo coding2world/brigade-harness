@@ -14,6 +14,10 @@ from core import util
 CapabilityKind = Literal["skill", "agent", "playbook", "command", "hook", "mcp", "plugin"]
 TaskStatus = Literal["queued", "running", "paused", "completed", "failed", "cancelled"]
 
+# 单实例阶段的「本地归属」：还没有登录页时，所有新建对象都记在这个管理员名下。
+# 固定 id 便于迁移脚本与多份数据互相对照（不要改成随机 uid：迁移报告会引用它）。
+LOCAL_OWNER_ID = "u_admin"
+
 
 class Capability(BaseModel):
     id: str
@@ -98,6 +102,20 @@ class Session(BaseModel):
     updated_at: str = Field(default_factory=util.now)
     task_ids: list[str] = Field(default_factory=list)
     always_allow: list[str] = Field(default_factory=list)
+    # 归属：S1 起每个会话都必须能回答「这是谁的」。默认值只服务本机单实例；
+    # 多实例 / 多成员时由 auth 层写入真实 user_id（S2 接入票据）。
+    owner_id: str = LOCAL_OWNER_ID
+
+
+class User(BaseModel):
+    """成员/管理员。口令是「部署级」共享口令，不挂在单个用户上（PRD 5.1-A）。"""
+
+    id: str = Field(default_factory=lambda: util.uid("u_"))
+    name: str = "成员"
+    role: str = "member"          # admin | member
+    created_at: str = Field(default_factory=util.now)
+    last_seen_at: str = ""
+    disabled: bool = False
 
 
 class Task(BaseModel):
