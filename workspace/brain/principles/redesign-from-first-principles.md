@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Redesign From First Principles"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Redesign From First Principles
 
 When integrating a change, don't bolt it onto the existing design. Redesign as if the change had been a foundational assumption from the start. The result should be the most elegant solution that would have emerged if we'd known about this requirement on day one.

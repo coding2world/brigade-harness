@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Foundational Thinking"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Foundational Thinking
 
 **Structural decisions** optimize for option value. **Code-level decisions** optimize for simplicity. Over-engineering means making premature decisions that close doors. Choosing the right foundational data structure opens doors and preserves option value.

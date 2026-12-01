@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Exhaust the Design Space"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Exhaust the Design Space
 
 When facing a novel interaction or architectural decision with no established precedent, explore multiple concrete alternatives before committing to implementation. The cost of building the wrong thing dwarfs the cost of exploring three options.

@@ -2181,16 +2181,37 @@
       if (!arr.length) {
         det.appendChild(D.el('div', 'issue-item', '无'));
       } else {
+        // 同一原因合并成一行，避免 24 条「缺 frontmatter」刷屏
+        var byReason = {};
+        var order = [];
         arr.forEach(function (it) {
+          var key = it.reason || it.title || '问题';
+          if (!byReason[key]) { byReason[key] = []; order.push(key); }
+          byReason[key].push(it);
+        });
+        order.forEach(function (key) {
+          var list = byReason[key];
+          var first = list[0] || {};
           var item = D.el('div', 'issue-item');
-          var sev = it.severity || '';
+          var sev = first.severity || '';
           var sevClass = (sev === 'high' || sev === '严重' || sev === '高') ? 'sev-high'
             : ((sev === 'mid' || sev === 'medium' || sev === '中') ? 'sev-mid' : 'sev-low');
-          var reason = D.el('div', 'issue-reason', it.reason || it.title || '问题');
-          if (sev) reason.appendChild(D.el('span', 'sev ' + sevClass, String(sev)));
+          var reason = D.el('div', 'issue-reason', key + (list.length > 1 ? ' × ' + list.length : ''));
+          var sevText = sev === 'high' ? '高' : (sev === 'medium' ? '中' : '低');
+          if (sev) reason.appendChild(D.el('span', 'sev ' + sevClass, sevText));
           item.appendChild(reason);
-          if (it.path) item.appendChild(D.el('div', 'issue-path', it.path));
-          if (it.suggestion) item.appendChild(D.el('div', 'issue-sug', '建议：' + it.suggestion));
+          var paths = list.map(function (x) { return x.path; }).filter(Boolean);
+          if (paths.length) {
+            var names = paths.map(function (x) {
+              var base = String(x).split('/').pop();
+              return base.length > 18 ? base.slice(0, 17) + '…' : base;
+            });
+            var pathLine = names.slice(0, 2).join('、') + (names.length > 2 ? ' 等 ' + names.length + ' 篇' : '');
+            var pathEl = D.el('div', 'issue-path', pathLine);
+            pathEl.title = paths.join('\n');
+            item.appendChild(pathEl);
+          }
+          if (first.suggestion) item.appendChild(D.el('div', 'issue-sug', '建议：' + first.suggestion));
           det.appendChild(item);
         });
       }
@@ -2263,8 +2284,12 @@
     prev.innerHTML = '<div class="empty-mini">加载中…</div>';
     api('/api/brain/note?path=' + enc(path)).then(function (r) {
       var content = (r && r.content) ? String(r.content) : '（空笔记）';
+      content = content.replace(/^\s*---[\s\S]*?---\s*/, '');
       prev.innerHTML = '<div class="md-body">' + D.renderMarkdown(content) + '</div>';
-      if ($('note-preview-title')) $('note-preview-title').textContent = path;
+      var note = (state.mem.notes || []).filter(function (n) { return n.path === path; })[0];
+      if ($('note-preview-title')) {
+        $('note-preview-title').textContent = note ? (note.title + ' · ' + path) : path;
+      }
     }).catch(function (e) {
       prev.innerHTML = '<div class="empty-mini">读取失败：' + D.escapeHtml(e.message) + '</div>';
     });

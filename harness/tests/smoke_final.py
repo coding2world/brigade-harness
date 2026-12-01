@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -79,6 +80,35 @@ def main() -> None:
     print("[2b] 历史事件回放 OK（工具调用 / 结果 / 消息，limit 生效）")
 
     assert ctx.tools.sensitive("subagent__delegate") is True
+    # 记忆：索引文件不进笔记列表；标题优先 task；frontmatter 缺失触发体检；注入可用
+    from modules.brain.store import Brain
+    mem_root = Path(tempfile.mkdtemp(prefix="smoke_brain_"))
+    (mem_root / "brain" / "principles").mkdir(parents=True)
+    (mem_root / "brain" / "reflections").mkdir(parents=True)
+    (mem_root / "brain" / "index.md").write_text("# Index\n- [[principles/rule]]\n", encoding="utf-8")
+    (mem_root / "brain" / "principles" / "rule.md").write_text(
+        "---\nkind: principle\ntitle: 规则一\ntags: [test]\n---\n# 规则一\n正文足够长，用于测试记忆注入。" * 2,
+        encoding="utf-8",
+    )
+    (mem_root / "brain" / "reflections" / "r1.md").write_text(
+        "---\nkind: reflection\ntitle: 测试任务\ntask: 测试任务\ndate: 2026-12-01\n---\n## 结论\n这是一条带 frontmatter 的反思结论，长度足够。\n",
+        encoding="utf-8",
+    )
+    (mem_root / "brain" / "reflections" / "legacy.md").write_text(
+        "# 旧反思\n这是一条没有 frontmatter 的旧反思，正文也足够长一些。\n", encoding="utf-8"
+    )
+    mem = Brain(SimpleNamespace(workspace=str(mem_root)))
+    mem_notes = mem.notes("all")
+    assert all(n["path"] != "index.md" for n in mem_notes), mem_notes
+    assert any(n["title"] == "测试任务" for n in mem_notes), mem_notes
+    assert all(not n["excerpt"].startswith("#") for n in mem_notes), mem_notes
+    ck = mem.checkup("all")
+    assert ck["issues"]["fix_first"], "缺 frontmatter 未被体检发现"
+    assert ck["health"] <= 96, ck["health"]
+    inj = mem.inject("", "测试")
+    assert "工程原则" in inj and "规则一" in inj, inj[:200]
+    print("[2c] 记忆笔记 / 体检 / 注入 OK（索引剔除、task 标题、frontmatter 检查、health 封顶）")
+
     print("[3] 子代理委派纳入审批链 OK")
 
     catalog = ctx.marketplace.catalog()

@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Experience First"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Experience First
 
 The user experience is the product. Every technical decision either serves or hinders it. When a tradeoff exists between implementation convenience and user delight, choose delight.

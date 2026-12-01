@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Cost-Aware Delegation"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Cost-Aware Delegation
 
 Every delegation boundary has a budget. Account for delegation overhead itself, and hard-cap scope to prevent work from expanding to fill available resources.

@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Prove It Works"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Prove It Works
 
 Every task output must be verified by checking the real thing directly — not by inferring from proxies, self-reports, or "it compiles."

@@ -1369,3 +1369,17 @@ body {
 .tc-panel { padding: 10px 12px; font-size: 12px; }
 .tc-pre { font-size: 11.5px; background: var(--panel-2); border-color: transparent; }
 .tc-badge { font-size: 9px; border-radius: 3px; }
+
+/* 体检项：路径摘要一行，不把左栏撑成竖排 */
+.issue-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.issue-item { padding: 7px 9px; }
+.issue-sug { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 移动端：接口徽标不再整块消失，压成短 chip；工作区选择同步收窄 */
+@media (max-width: 700px) {
+  .provider-badge {
+    display: inline-block; max-width: 82px; padding: 2px 5px; font-size: 9.5px;
+  }
+  .ws-select-wrap select { max-width: 116px; font-size: 12px; }
+  .tb-hint { display: none; }
+}

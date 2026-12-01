@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Subtract Before You Add"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Subtract Before You Add
 
 When evolving a system, remove complexity first, then build. Deletion creates a simpler substrate that makes subsequent additions cleaner, smaller, and less error-prone.

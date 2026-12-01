@@ -1,3 +1,11 @@
+---
+kind: reflection
+title: "列出 workspace/playbooks 目录里有哪些剧本文件，并说明每个剧"
+task: "列出 workspace/playbooks 目录里有哪些剧本文件，并说明每个剧"
+date: 2026-11-30
+tags: ["legacy-reflection"]
+---
+
 # 列出 workspace/playbooks 目录里有哪些剧本文件，并说明每个剧
 
 - 时间：2026-11-30T10:44:35

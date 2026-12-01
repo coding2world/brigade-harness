@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Never Block on the Human"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Never Block on the Human
 
 The human supervises asynchronously. Agents must stay unblocked — make reasonable decisions, proceed, and let the human course-correct after the fact. Code is cheap; waiting is expensive.

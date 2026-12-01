@@ -96,6 +96,25 @@ def _scope_match(note_scope: str, scope: str) -> bool:
     return want in ("", "all") or note_scope == want
 
 
+def _clean_excerpt(text: str, limit: int = 160) -> str:
+    """把 Markdown 正文压成列表预览用的纯文本（去 frontmatter/注释/标记/表格线）。"""
+    body = str(text or "")
+    body = re.sub(r"^\s*---[\s\S]*?---\s*", "", body)
+    body = re.sub(r"<!--[\s\S]*?-->", " ", body)
+    body = re.sub(r"```[\s\S]*?```", " ", body)
+    body = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", body)
+    body = re.sub(r"\[\[([^\]]+)\]\]", r"\1", body)
+    body = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", body)
+    body = re.sub(r"^\s*#\s+.+\n", "", body, count=1)
+    body = re.sub(r"^\s{0,3}#{1,6}\s*", "", body, flags=re.M)
+    body = re.sub(r"^\s{0,3}>\s?", "", body, flags=re.M)
+    body = re.sub(r"^\s*[-*+]\s+", "", body, flags=re.M)
+    body = re.sub(r"^\s*\d+[.)]\s+", "", body, flags=re.M)
+    body = body.replace("|", " ").replace("`", "").replace("*", "").replace("_", "")
+    body = re.sub(r"\s+", " ", body).strip()
+    return body[:limit]
+
+
 def _lesson_excerpt(text: str, limit: int) -> str:
     """抽取反思里「教训」相关段落，找不到则退回正文首段。"""
     _, body = util.parse_frontmatter(text)
@@ -225,9 +244,14 @@ class Brain:
         except Exception:  # noqa: BLE001
             text = ""
         meta, body = util.parse_frontmatter(text)
-        title = str(meta.get("title") or "").strip() or _first_h1(body) or path.stem
+        title = (
+            str(meta.get("title") or "").strip()
+            or str(meta.get("task") or "").strip()
+            or _first_h1(body)
+            or path.stem
+        )
         updated = str(meta.get("updated_at") or meta.get("date") or "").strip() or _mtime(path)
-        excerpt = re.sub(r"\s+", " ", body).strip()[:160]
+        excerpt = _clean_excerpt(body, 160)
         return {
             "path": rel,
             "title": title,
@@ -240,9 +264,14 @@ class Brain:
     # ---------- Protocol: 读取类 ----------
 
     def notes(self, scope: str = "all") -> list[dict[str, Any]]:
-        """遍历 brain/**/*.md，返回符合 scope 的 BrainNote 列表。"""
+        """遍历 brain/**/*.md，返回符合 scope 的 BrainNote 列表。
+
+        根目录的 ``index.md`` / ``principles.md`` 是索引文件，不进笔记列表与体检。
+        """
         out: list[dict[str, Any]] = []
         for path in self._all_md():
+            if self._rel(path) in ("index.md", "principles.md"):
+                continue
             try:
                 note = self._parse_note(path)
             except Exception:  # noqa: BLE001
@@ -390,12 +419,21 @@ class Brain:
         title_count: dict[str, int] = defaultdict(int)
         for detail in details:
             title_count[detail["note"]["title"]] += 1
-        record(3, [d for d in details if title_count[d["note"]["title"]] > 1],
+        # 反思标题重复是常见的（同一目标多跑几次），不当作需要决策的问题
+        record(3, [d for d in details if d["note"]["kind"] != "reflection" and title_count[d["note"]["title"]] > 1],
                "标题与其他笔记重复", "重命名或合并同类笔记")
         record(4, [d for d in details if _older_than(d["note"]["updated_at"], 30)],
                "超过 30 天未确认", "复核是否仍然适用，必要时归档")
 
         health = max(0, min(100, int(round(100 - deduct_total))))
+        # 高优问题（缺 frontmatter / 正文过短）不能让分数好看：按命中数量封顶
+        high = len(issues["fix_first"])
+        if high:
+            health = min(health, max(0, 100 - min(35, high * 4)))
+        elif issues["needs_decision"]:
+            health = min(health, 95)
+        elif issues["can_tidy"]:
+            health = min(health, 99)
         return {
             "scope": scope or "all",
             "health": health,

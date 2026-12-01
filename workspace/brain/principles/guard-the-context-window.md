@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Guard the Context Window"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Guard the Context Window
 
 The context window is finite and non-renewable within a session. Every token that enters should earn its place.

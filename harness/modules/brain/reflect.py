@@ -65,6 +65,7 @@ def _frontmatter(task: dict[str, Any], links: list[str], source: str) -> str:
     return "\n".join([
         "---",
         "kind: reflection",
+        f"title: {json.dumps(title, ensure_ascii=False)}",
         f"task: {json.dumps(title, ensure_ascii=False)}",
         f"date: {date.today().isoformat()}",
         f"tags: [{tag_text}]",

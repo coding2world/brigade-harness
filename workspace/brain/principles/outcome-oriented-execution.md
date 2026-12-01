@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Outcome-Oriented Execution"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Outcome-Oriented Execution
 
 Optimize for the intended, verifiable end state rather than preserving smooth intermediate states.

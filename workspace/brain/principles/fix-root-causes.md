@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Fix Root Causes"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Fix Root Causes
 
 When debugging, never paper over symptoms. Trace every problem to its root cause and fix it there.

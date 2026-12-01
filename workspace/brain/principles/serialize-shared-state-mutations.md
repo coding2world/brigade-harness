@@ -1,3 +1,11 @@
+---
+kind: principle
+title: "Serialize Shared-State Mutations"
+source: brainmaxxing
+updated_at: "2026-12-01T09:06:51"
+tags: ["principle"]
+---
+
 # Serialize Shared-State Mutations
 
 When concurrent actors share mutable state, enforce serialization structurally — lockfiles, sequential phases, exclusive ownership. Instructions and conventions are insufficient for concurrency safety.

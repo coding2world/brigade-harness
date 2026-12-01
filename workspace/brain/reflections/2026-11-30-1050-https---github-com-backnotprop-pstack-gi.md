@@ -1,3 +1,11 @@
+---
+kind: reflection
+title: "https://github.com/backnotprop/pstack.gi"
+task: "https://github.com/backnotprop/pstack.gi"
+date: 2026-11-30
+tags: ["legacy-reflection"]
+---
+
 # https://github.com/backnotprop/pstack.gi
 
 - 时间：2026-11-30T10:50:52
