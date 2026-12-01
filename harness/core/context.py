@@ -29,6 +29,8 @@ class Context:
         self.root: Path = config.ROOT
         self.workspace: Path = config.WORKSPACE
         self.runtime_dir: Path = config.RUNTIME_DIR
+        # 由 app.py 在启动期写入：{"host", "port", "lan"}，供 /health 暴露监听状态
+        self.server_bind: dict[str, Any] = {}
 
         # 由 app.py 按依赖顺序注入
         self.capabilities: "CapabilityProvider | None" = None

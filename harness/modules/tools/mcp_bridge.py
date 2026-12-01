@@ -79,6 +79,26 @@ async def _open_session(cfg: dict[str, Any], stack: AsyncExitStack) -> Any:
         url = cfg.get("url")
         if not isinstance(url, str) or not url.strip():
             raise ToolError("http 配置缺少 url")
+        # SSRF 防护：MCP 配置可能由 LLM 经 run_command/write_file 写入 workspace/mcp，
+        # 若不校验可被诱导指向云元数据（169.254.169.254）或保留段做内网探测。
+        from urllib.parse import urlparse as _urlparse
+        import ipaddress as _ipaddress
+
+        raw_url = url.strip()
+        parsed = _urlparse(raw_url)
+        if parsed.scheme not in ("http", "https"):
+            raise ToolError(f"拒绝：MCP url 仅支持 http/https（收到 {parsed.scheme or '空'}）")
+        host = (parsed.hostname or "").strip().lower()
+        if not host:
+            raise ToolError("拒绝：MCP url 缺少主机名")
+        try:
+            _ip = _ipaddress.ip_address(host)
+        except ValueError:
+            _ip = None  # 域名放行
+        if _ip is not None and (
+            _ip.is_link_local or _ip.is_multicast or _ip.is_reserved or _ip.is_unspecified
+        ):
+            raise ToolError(f"拒绝：MCP url 指向受限地址 {host}（疑似云元数据/保留段）")
         raw_headers = cfg.get("headers") or {}
         headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else {}
         http_client = create_mcp_http_client(headers=headers or None)

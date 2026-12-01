@@ -283,26 +283,35 @@ class PluginMarket:
         return True
 
     def catalog(self, query: str = "", marketplace: str = "") -> list[dict[str, Any]]:
-        """汇总可安装项，字段严格为 ``{id,name,description,version,author,marketplace,source,installed}``。
+        """汇总可安装项（插件 + 剧本）。
 
-        ``query`` 过滤 name + description（忽略大小写子串），``marketplace`` 按源过滤。
+        字段：``{id,kind,name,description,version,author,marketplace,source,root,installed}``。
+        ``kind`` 为 ``plugin`` 或 ``playbook``；``query`` 过滤 name+description，
+        ``marketplace`` 按源过滤。
         """
         needle = (query or "").strip().lower()
         installed_ids, installed_names = self._installed_keys()
+        playbook_dir = self._playbooks_root()
         out: list[dict[str, Any]] = []
-        seen: set[tuple[str, str]] = set()
-        for item in self._iter_items():
+        seen: set[tuple[str, str, str]] = set()
+        for item in list(self._iter_items()) + list(self._iter_playbook_items()):
             if marketplace and not self._match_marketplace(item, marketplace):
                 continue
             if needle and needle not in f"{item['name']} {item['description']}".lower():
                 continue
-            key = (str(item.get("marketplace") or ""), str(item["name"]))
+            kind = str(item.get("kind") or "plugin")
+            key = (kind, str(item.get("marketplace") or ""), str(item["name"]))
             if key in seen:
                 continue
             seen.add(key)
+            if kind == "playbook":
+                installed = (playbook_dir / f"{item['name']}.md").is_file()
+            else:
+                installed = item["id"] in installed_ids or item["name"] in installed_names
             out.append(
                 {
                     "id": item["id"],
+                    "kind": kind,
                     "name": item["name"],
                     "description": item["description"],
                     "version": item["version"],
@@ -310,10 +319,121 @@ class PluginMarket:
                     "marketplace": item["marketplace"],
                     "source": item["source"],
                     "root": str(item.get("root") or ""),
-                    "installed": item["id"] in installed_ids or item["name"] in installed_names,
+                    "installed": installed,
                 }
             )
-        return sorted(out, key=lambda c: (c["name"], c["marketplace"]))
+        return sorted(out, key=lambda c: (c["kind"], c["name"], c["marketplace"]))
+
+    # ------------------------------------------------------------- 剧本上架
+    def _playbooks_root(self) -> Path:
+        """剧本落地目录 ``<workspace>/playbooks``；路径越界时回退默认。"""
+        paths = self.ctx.cfg.get("paths") or {}
+        rel = str(paths.get("playbooks") or "playbooks")
+        base = Path(self.ctx.workspace).resolve()
+        candidate = (base / rel).resolve()
+        return candidate if util.within(candidate, base) else base / "playbooks"
+
+    @staticmethod
+    def _md_meta(path: Path) -> tuple[str, str]:
+        """读剧本 .md 的标题与描述：优先 YAML frontmatter，其次首个标题与正文首行。"""
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return path.stem, ""
+        title = ""
+        desc = ""
+        if text.startswith("---"):
+            end = text.find("\n---", 3)
+            if end != -1:
+                for line in text[3:end].splitlines():
+                    low = line.lower()
+                    if low.startswith("name:"):
+                        title = line.split(":", 1)[1].strip().strip("'\"")
+                    elif low.startswith("description:"):
+                        desc = line.split(":", 1)[1].strip().strip("'\"")
+                text = text[end + 4:]
+        for line in text.splitlines():
+            raw = line.strip()
+            if not raw:
+                continue
+            if not title and raw.startswith("#"):
+                title = raw.lstrip("#").strip()
+            elif not desc and not raw.startswith("#") and not raw.startswith("-"):
+                desc = raw[:120]
+            if title and desc:
+                break
+        return title or path.stem, desc
+
+    def _iter_playbook_items(self) -> list[dict[str, Any]]:
+        """汇总各市场源里的剧本（约定目录 ``<root>/playbooks/*.md``）。"""
+        items: list[dict[str, Any]] = []
+        for rec in self._read_sources():
+            mid = str(rec.get("id") or "")
+            root = self._source_root(rec)
+            if root is None or not Path(root).is_dir():
+                continue
+            folder = Path(root) / "playbooks"
+            if not folder.is_dir():
+                continue
+            manifest = sources.read_manifest(root) or {}
+            owner = manifest.get("owner")
+            author = str(owner.get("name") if isinstance(owner, dict) else (owner or "market"))
+            for path in sorted(folder.glob("*.md")):
+                if path.name.startswith("."):  # 跳过备份/隐藏文件（如 .foo.bak.20260101.md）
+                    continue
+                name = path.stem
+                if not util.safe_name(name):
+                    continue
+                title, desc = self._md_meta(path)
+                items.append({
+                    "kind": "playbook",
+                    "name": name,
+                    "description": desc or title or f"剧本 {name}",
+                    "version": "1.0.0",
+                    "author": author,
+                    "source": str(path),
+                    "root": str(path),
+                    "id": f"playbook:{name}",
+                    "marketplace": mid,
+                    "_marketplace_source": str(rec.get("source") or ""),
+                    "_marketplace_name": str(manifest.get("name") or ""),
+                })
+        return items
+
+    def _install_playbook(self, item: dict[str, Any]) -> dict[str, Any]:
+        """把市场里的剧本安装进 ``workspace/playbooks/<name>.md``，并异步 reload。"""
+        name = str(item.get("name") or "").strip()
+        if not name:
+            cid = str(item.get("id") or "")
+            name = (cid[len("playbook:"):] if cid.startswith("playbook:") else cid).strip()
+        if not util.safe_name(name):
+            return {"ok": False, "error": "剧本名非法"}
+
+        raw = str(item.get("root") or item.get("source") or "").strip()
+        src = Path(raw).expanduser()
+        if not src.is_file():
+            base = self._marketplace_root(str(item.get("marketplace") or ""))
+            if base is not None:
+                cand = (Path(base) / raw).resolve()
+                if cand.is_file():
+                    src = cand
+        if not src.is_file():
+            return {"ok": False, "error": "剧本源文件不存在"}
+
+        dest_dir = self._playbooks_root()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"{name}.md"
+        if not util.within(dest.resolve(), dest_dir.resolve()):
+            return {"ok": False, "error": "安装目标路径非法"}
+        try:
+            if dest.exists():  # 已存在则先备份，避免覆盖用户改过的剧本
+                stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+                shutil.copy2(dest, dest_dir / f".{name}.bak.{stamp}.md")
+            shutil.copy2(src, dest)
+        except OSError as exc:
+            return {"ok": False, "error": f"写入剧本失败: {exc}"}
+        self._schedule_reload()
+        return {"ok": True, "capability": {"id": f"playbook:{name}", "name": name, "kind": "playbook"}}
 
     # ------------------------------------------------------------- install
     def _clone_plugin_source(self, url: str, name: str, marketplace: str) -> Path | None:
@@ -453,6 +573,9 @@ class PluginMarket:
         ``{"ok": false, "error": "不是合法插件包"}``。同步签名，reload 由 ``_schedule_reload`` 调度。
         """
         data = item if isinstance(item, dict) else {}
+        # 剧本与插件共用同一入口，按 kind / id 前缀分流
+        if str(data.get("kind") or "") == "playbook" or str(data.get("id") or "").startswith("playbook:"):
+            return self._install_playbook(data)
         name = str(data.get("name") or "").strip()
         if not name:
             cid = str(data.get("id") or "")
@@ -485,6 +608,7 @@ class PluginMarket:
             shutil.copytree(
                 root,
                 target,
+                symlinks=True,  # 复制链接本身而非跟随，避免把外部文件（如 ~/.ssh）带进插件目录
                 ignore=shutil.ignore_patterns(".git", "__pycache__", "node_modules", "*.pyc", ".tmp_*"),
             )
         except Exception as exc:  # noqa: BLE001
@@ -523,20 +647,37 @@ class PluginMarket:
         if not pid:
             return {"ok": False, "error": "plugin_id 不能为空"}
         name = (pid[len("plugin:"):] if pid.startswith("plugin:") else pid).split("/", 1)[0].strip()
+        if not util.safe_name(name):
+            return {"ok": False, "error": "插件名非法"}
         state = bool(enabled)
         enabled_map = self._read_enabled()
-        enabled_map[pid] = state
-        if util.safe_name(name):
-            enabled_map[f"plugin:{name}"] = state
+        # 用规范化的 name 写键，避免 `../escape` 之类脏键污染 plugins.json
+        enabled_map[f"plugin:{name}"] = state
+        enabled_map[name] = state
         self._write_enabled(enabled_map)
         self._schedule_reload()
-        return {"ok": True, "plugin_id": pid, "enabled": state}
+        return {"ok": True, "plugin_id": f"plugin:{name}", "enabled": state}
 
     def uninstall(self, plugin_id: str) -> bool:
         """卸载插件：within 校验后删除 ``workspace/plugins/<name>``，清 enabled 记录并 reload。"""
         pid = str(plugin_id or "").strip()
         if not pid:
             return False
+        # 剧本：只删本地 workspace/playbooks/<name>.md（插件内随插件卸载，不在此处处理）
+        if pid.startswith("playbook:"):
+            name = pid[len("playbook:"):].strip()
+            if not util.safe_name(name):
+                return False
+            root = self._playbooks_root()
+            dest = root / f"{name}.md"
+            try:
+                if not dest.is_file() or not util.within(dest.resolve(), root.resolve()):
+                    return False
+                dest.unlink()
+            except OSError:
+                return False
+            self._schedule_reload()
+            return True
         name = (pid[len("plugin:"):] if pid.startswith("plugin:") else pid).split("/", 1)[0].strip()
         if not util.safe_name(name) or name.startswith("."):
             return False

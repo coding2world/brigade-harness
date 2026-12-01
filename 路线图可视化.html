@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Brigade Harness · 产品路线图与迭代规划 v1.0</title>
+<style>
+  :root{
+    --ink:#101828; --ink-2:#344054; --ink-3:#667085; --ink-4:#98a2b3;
+    --line:#e4e7ec; --line-2:#eef1f4;
+    --bg:#f7f8fa; --surface:#ffffff;
+    --h0:#d97706; --h0-bg:#fffaeb;
+    --v21:#4f46e5; --v21-bg:#eef2ff;
+    --v22:#0d9488; --v22-bg:#effcf9;
+    --v23:#2563eb; --v23-bg:#eff6ff;
+    --v3:#7c3aed;
+    --danger:#b42318; --danger-bg:#fef3f2;
+    --ok:#087443;
+    --r:14px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Inter","Helvetica Neue",Arial,sans-serif;
+    font-size:15px; line-height:1.65; letter-spacing:.01em;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:0 32px}
+  .num{font-variant-numeric:tabular-nums; font-feature-settings:"tnum"}
+
+  /* ---------- top bar ---------- */
+  .bar{position:sticky; top:0; z-index:50; background:rgba(247,248,250,.86);
+    backdrop-filter:saturate(180%) blur(12px); border-bottom:1px solid var(--line);}
+  .bar-in{max-width:1180px; margin:0 auto; padding:0 32px; height:52px;
+    display:flex; align-items:center; gap:22px;}
+  .brand{display:flex; align-items:center; gap:9px; font-weight:650; font-size:13.5px; letter-spacing:.02em}
+  .brand .dot{width:9px;height:9px;border-radius:3px;background:var(--v21)}
+  .nav{display:flex; gap:2px; margin-left:auto}
+  .nav a{font-size:12.5px; color:var(--ink-3); text-decoration:none; padding:5px 10px; border-radius:7px; transition:.15s}
+  .nav a:hover{background:#eceff3; color:var(--ink)}
+
+  /* ---------- hero ---------- */
+  .hero{padding:64px 0 40px}
+  .eyebrow{font-size:11.5px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--ink-3); font-weight:600; margin-bottom:18px}
+  h1{font-size:40px; line-height:1.22; letter-spacing:-.025em; font-weight:680; margin:0 0 16px; max-width:820px}
+  h1 em{font-style:normal; color:var(--v21)}
+  .lede{font-size:16.5px; color:var(--ink-2); max-width:700px; margin:0 0 30px; line-height:1.7}
+  .meta{display:flex; flex-wrap:wrap; gap:0; border-top:1px solid var(--line); padding-top:20px}
+  .meta div{padding-right:38px; margin-right:38px; border-right:1px solid var(--line)}
+  .meta div:last-child{border:0; margin:0; padding:0}
+  .meta .k{font-size:11px; letter-spacing:.08em; color:var(--ink-4); text-transform:uppercase; margin-bottom:3px}
+  .meta .v{font-size:15px; font-weight:620; letter-spacing:-.01em}
+
+  /* ---------- section ---------- */
+  section{padding:44px 0}
+  .sec-head{display:flex; align-items:baseline; gap:14px; margin-bottom:22px;
+    border-bottom:1px solid var(--line); padding-bottom:12px}
+  .sec-no{font-size:11.5px; font-weight:700; color:var(--v21); letter-spacing:.1em}
+  h2{font-size:21px; font-weight:640; letter-spacing:-.015em; margin:0}
+  .sec-note{margin-left:auto; font-size:12.5px; color:var(--ink-4)}
+
+  /* ---------- phase cards ---------- */
+  .phases{display:grid; grid-template-columns:repeat(4,1fr); gap:14px}
+  .ph{background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+    padding:20px 20px 18px; position:relative; overflow:hidden; transition:.2s;
+    display:flex; flex-direction:column}
+  .ph:hover{border-color:#cfd4dc; box-shadow:0 4px 18px rgba(16,24,40,.055); transform:translateY(-1px)}
+  .ph::before{content:""; position:absolute; left:0; top:0; width:3px; height:100%; background:var(--c)}
+  .ph .tag{display:inline-flex; align-self:flex-start; align-items:center; gap:6px; font-size:11px; font-weight:680;
+    letter-spacing:.08em; color:var(--c); background:var(--cbg); padding:3px 8px; border-radius:5px}
+  .ph h3{font-size:16px; font-weight:640; margin:12px 0 4px; letter-spacing:-.01em}
+  .ph .date{font-size:12px; color:var(--ink-4); margin-bottom:12px}
+  .ph .promise{font-size:13.5px; color:var(--ink-2); line-height:1.6; margin:0 0 14px; flex:1}
+  .ph .foot{display:flex; justify-content:space-between; align-items:center; margin-top:auto;
+    border-top:1px solid var(--line-2); padding-top:11px; font-size:11.5px; color:var(--ink-3)}
+  .ph .foot b{color:var(--ink); font-weight:640}
+
+  /* ---------- findings ---------- */
+  .facts{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:14px}
+  .fact{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:18px 20px}
+  .fact .fk{font-size:11px; letter-spacing:.1em; color:var(--ink-4); font-weight:650; margin-bottom:8px}
+  .fact .fv{font-size:23px; font-weight:670; letter-spacing:-.02em; line-height:1.25; margin-bottom:6px}
+  .fact .fv small{font-size:13px; font-weight:500; color:var(--ink-3); letter-spacing:0}
+  .fact p{margin:0; font-size:12.5px; color:var(--ink-3); line-height:1.55}
+  .callout{display:flex; gap:16px; background:var(--danger-bg); border:1px solid #fecdca;
+    border-radius:var(--r); padding:18px 22px; align-items:flex-start}
+  .callout .ic{flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:var(--danger);
+    color:#fff; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; margin-top:2px}
+  .callout h4{margin:0 0 4px; font-size:14px; font-weight:660; color:#912018}
+  .callout p{margin:0; font-size:13px; color:#7a271a; line-height:1.6}
+  .callout code{background:rgba(180,35,24,.09); padding:1px 5px; border-radius:4px; font-size:12.5px}
+
+  /* ---------- kpi ---------- */
+  .kpis{display:grid; grid-template-columns:repeat(3,1fr); gap:12px}
+  .kpi{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+  .kpi .kt{font-size:12px; color:var(--ink-3); margin-bottom:10px; display:flex; justify-content:space-between}
+  .kpi .kt span{font-size:10.5px; color:var(--ink-4); letter-spacing:.05em}
+  .kpi .kv{display:flex; align-items:baseline; gap:8px; font-weight:660; letter-spacing:-.02em}
+  .kpi .from{font-size:20px; color:var(--ink-4); font-weight:550}
+  .kpi .arw{color:var(--line); font-size:14px}
+  .kpi .to{font-size:24px}
+  .kpi .track{height:3px; background:var(--line-2); border-radius:3px; margin-top:12px; overflow:hidden}
+  .kpi .fill{height:100%; border-radius:3px; background:var(--v21); width:0; transition:width 1.1s cubic-bezier(.16,1,.3,1)}
+  .kpi .note{font-size:11px; color:var(--ink-4); margin-top:7px}
+
+  /* ---------- gantt ---------- */
+  .gantt{background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+    padding:8px 6px 18px; overflow-x:auto}
+  .g-grid{display:grid; grid-template-columns:126px repeat(8,minmax(0,1fr));
+    min-width:840px; align-items:center}
+  .g-cell{padding:0 6px; min-width:0}
+  .g-week{padding:10px 6px 8px; text-align:center; border-bottom:1px solid var(--line); margin-bottom:6px}
+  .g-week .wn{font-size:12px; font-weight:680; letter-spacing:.02em}
+  .g-week .wd{font-size:10.5px; color:var(--ink-4); margin-top:1px}
+  .g-week.now .wn{color:var(--v21)}
+  .lane{padding:9px 0; border-bottom:1px solid var(--line-2); box-shadow:inset -1px 0 0 #f4f6f8}
+  .lane-last{border-bottom:0}
+  .lane.lname{box-shadow:none}
+  .lname{font-size:11.5px; font-weight:620; color:var(--ink-2); padding-left:16px;
+    display:flex; align-items:center; gap:7px; letter-spacing:.01em}
+  .lname i{width:5px;height:5px;border-radius:50%;background:var(--ink-4); flex:0 0 auto}
+  .blk{font-size:10.5px; padding:5px 7px; border-radius:6px; margin:2px 3px; line-height:1.35;
+    overflow:hidden; font-weight:560; letter-spacing:0; word-break:break-word;
+    border:1px solid transparent; cursor:default; transition:.15s}
+  .blk:hover{filter:brightness(.97); box-shadow:0 2px 8px rgba(16,24,40,.09)}
+  .c-h0{background:var(--h0-bg); color:#92400e; border-color:#fde68a}
+  .c-21{background:var(--v21-bg); color:#3730a3; border-color:#c7d2fe}
+  .c-22{background:var(--v22-bg); color:#115e59; border-color:#99f6e4}
+  .c-23{background:var(--v23-bg); color:#1e40af; border-color:#bfdbfe}
+  .gate-row{border-top:1px solid var(--line); margin-top:4px; padding-top:6px}
+  .gate{display:flex; align-items:center; justify-content:center; gap:5px; font-size:10.5px;
+    font-weight:680; color:var(--ink-2); letter-spacing:.03em}
+  .gate b{display:inline-block; width:7px;height:7px; background:var(--ink); transform:rotate(45deg); border-radius:1px}
+  .glegend{display:flex; gap:16px; padding:12px 16px 0; font-size:11px; color:var(--ink-3);
+    border-top:1px solid var(--line-2); margin-top:8px; flex-wrap:wrap}
+  .glegend span{display:flex; align-items:center; gap:6px}
+  .glegend i{width:9px;height:9px;border-radius:3px;display:inline-block}
+
+  /* ---------- rice ---------- */
+  .rice{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); overflow:hidden}
+  .rr{display:grid; grid-template-columns:26px 1fr 190px 62px 74px; align-items:center;
+    gap:12px; padding:11px 20px; border-bottom:1px solid var(--line-2); font-size:13px}
+  .rr:last-child{border-bottom:0}
+  .rr.head{font-size:11px; color:var(--ink-4); letter-spacing:.06em; padding:10px 20px; background:#fbfcfd}
+  .rr .rk{font-size:11px; color:var(--ink-4); font-variant-numeric:tabular-nums}
+  .rr .nm{font-weight:560; color:var(--ink)}
+  .rr .nm small{color:var(--ink-4); font-weight:400; margin-left:6px; font-size:11.5px}
+  .bar-t{height:5px; background:var(--line-2); border-radius:3px; overflow:hidden}
+  .bar-f{height:100%; border-radius:3px; background:linear-gradient(90deg,#6366f1,#4f46e5); width:0;
+    transition:width 1s cubic-bezier(.16,1,.3,1)}
+  .rr .sc{text-align:right; font-weight:640; font-variant-numeric:tabular-nums}
+  .rr .sp{font-size:11px; color:var(--ink-3); text-align:right; letter-spacing:.02em}
+
+  /* ---------- phase detail ---------- */
+  .detail{display:grid; grid-template-columns:repeat(2,1fr); gap:14px}
+  .dt{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:22px 24px;
+    display:flex; flex-direction:column}
+  .dt .dh{display:flex; align-items:center; gap:10px; margin-bottom:14px}
+  .dt .dh .tag{font-size:10.5px; font-weight:700; letter-spacing:.08em; padding:3px 8px; border-radius:5px;
+    color:var(--c); background:var(--cbg)}
+  .dt .dh h3{font-size:15.5px; margin:0; font-weight:640; letter-spacing:-.01em}
+  .dt dl{margin:0; display:grid; grid-template-columns:62px 1fr; gap:7px 12px; font-size:12.5px}
+  .dt dt{color:var(--ink-4); font-size:11.5px; padding-top:1px}
+  .dt dd{margin:0; color:var(--ink-2); line-height:1.6}
+  .dt .gate-line{margin-top:auto; padding-top:12px; border-top:1px solid var(--line-2);
+    font-size:12px; color:var(--ink-3); display:flex; gap:8px; align-items:flex-start}
+  .dt .gate-line b{color:var(--ink); font-weight:640}
+
+  /* ---------- anti roadmap ---------- */
+  .anti{background:#fcfcfd; border:1px solid var(--line); border-radius:var(--r); padding:4px 0}
+  .ar{display:grid; grid-template-columns:1.1fr 1.5fr 1fr; gap:16px; padding:13px 22px;
+    border-bottom:1px solid var(--line-2); font-size:12.5px; align-items:start}
+  .ar:last-child{border-bottom:0}
+  .ar .an{font-weight:600; color:var(--ink-3); text-decoration:line-through;
+    text-decoration-color:#d0d5dd; text-decoration-thickness:1px}
+  .ar .aw{color:var(--ink-2); line-height:1.55}
+  .ar .at{color:var(--ink-2); font-size:12px}
+  .ar .at b{display:inline-block; font-size:10px; letter-spacing:.06em; color:var(--v23);
+    background:var(--v23-bg); padding:1px 6px; border-radius:4px; margin-right:6px}
+
+  /* ---------- footer ---------- */
+  footer{padding:48px 0 64px; border-top:1px solid var(--line); margin-top:24px}
+  .fnote{font-size:12px; color:var(--ink-4); line-height:1.8; max-width:760px}
+  .fnote b{color:var(--ink-3); font-weight:600}
+
+  /* reveal：用 CSS 动画而非滚动触发，保证打印/截图/无 JS 时内容始终可见 */
+  @keyframes rise{from{opacity:0; transform:translateY(9px)} to{opacity:1; transform:none}}
+  .rv{animation:rise .6s cubic-bezier(.16,1,.3,1) both}
+  @media (prefers-reduced-motion:reduce){ .rv{animation:none} }
+
+  @media (max-width:900px){
+    .wrap,.bar-in{padding:0 20px}
+    h1{font-size:30px}
+    .phases,.facts,.kpis,.detail{grid-template-columns:1fr}
+    .meta div{border-right:0; padding-right:0; margin-right:26px}
+    .rr{grid-template-columns:22px 1fr 60px; }
+    .rr .bar-c,.rr .sp{display:none}
+  }
+  @media print{
+    body{background:#fff; font-size:11px}
+    .bar{display:none}
+    section{padding:18px 0; break-inside:avoid}
+    .rv{animation:none}
+    .gantt{overflow:visible; break-inside:avoid}
+    .g-grid{min-width:0; grid-template-columns:92px repeat(8,minmax(0,1fr))}
+    .g-week .wn{font-size:9.5px}
+    .g-week .wd{font-size:8px}
+    .blk{font-size:7.6px; padding:2px 3px; margin:1px 1px; line-height:1.25}
+    .lname{font-size:9px; padding-left:6px}
+    .gate{font-size:8px}
+    .ph:hover{transform:none; box-shadow:none}
+  }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="brand"><span class="dot"></span>Brigade Harness · 路线图 v1.0</div>
+    <nav class="nav">
+      <a href="#facts">依据</a>
+      <a href="#kpi">度量</a>
+      <a href="#gantt">排期</a>
+      <a href="#rice">优先级</a>
+      <a href="#detail">阶段</a>
+      <a href="#anti">不做</a>
+    </nav>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <div class="hero">
+    <div class="eyebrow">Product Roadmap · 2026.12.02 — 2027.01.22</div>
+    <h1>八周，从这里到<em>「五个人能放心用」</em></h1>
+    <p class="lede">
+      先止血，再装门锁；先把每个人的东西隔开，再让新人十分钟跑出结果；最后让花费可预期、故障可自愈。
+      每个阶段只承诺一件事，不达出口不进下一步。
+    </p>
+    <div class="meta">
+      <div><div class="k">周期</div><div class="v num">8 周 + 3 天</div></div>
+      <div><div class="k">人力</div><div class="v">1 人 + 并行 agent</div></div>
+      <div><div class="k">总人日</div><div class="v num">35 · 满负荷</div></div>
+      <div><div class="k">决策闸门</div><div class="v num">4 个</div></div>
+      <div><div class="k">服务对象</div><div class="v">1 → 5 人</div></div>
+    </div>
+  </div>
+
+  <section id="phases">
+    <div class="phases">
+      <div class="ph rv" style="--c:#d97706;--cbg:#fffaeb">
+        <span class="tag">H0 · 止血</span>
+        <h3>先关窗</h3>
+        <div class="date num">12/02 – 12/04 · 3 天</div>
+        <p class="promise">端口开着也不至于被随手破坏。四个开关 2 人日，加回归 2.5 人日。</p>
+        <div class="foot"><span>出口 <b>Gate A</b></span><span class="num">2.5 人日</span></div>
+      </div>
+      <div class="ph rv" style="--c:#4f46e5;--cbg:#eef2ff">
+        <span class="tag">v2.1 · 可信</span>
+        <h3>装门锁</h3>
+        <div class="date num">12/07 – 12/25 · 3 周</div>
+        <p class="promise">每个人只看得到自己的东西，每件事都留得下痕迹。</p>
+        <div class="foot"><span>出口 <b>Gate B</b></span><span class="num">17.5 人日</span></div>
+      </div>
+      <div class="ph rv" style="--c:#0d9488;--cbg:#effcf9">
+        <span class="tag">v2.2 · 好用</span>
+        <h3>给路标</h3>
+        <div class="date num">12/28 – 01/08 · 2 周</div>
+        <p class="promise">没用过的人，十分钟靠自己跑出第一个结果。</p>
+        <div class="foot"><span>出口 <b>Gate C</b></span><span class="num">8.5 人日</span></div>
+      </div>
+      <div class="ph rv" style="--c:#2563eb;--cbg:#eff6ff">
+        <span class="tag">v2.3 · 韧性</span>
+        <h3>让它站住</h3>
+        <div class="date num">01/11 – 01/22 · 2 周</div>
+        <p class="promise">花多少钱事先知道；坏了能自己站起来。</p>
+        <div class="foot"><span>出口 <b>Gate D</b></span><span class="num">6.5 人日</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="facts">
+    <div class="sec-head">
+      <span class="sec-no">01</span>
+      <h2>路线图的每一步，都追得到一条事实</h2>
+      <span class="sec-note">2026-12-01 从仓库与运行态核对</span>
+    </div>
+
+    <div class="facts">
+      <div class="fact rv">
+        <div class="fk">F1 · 真实用量</div>
+        <div class="fv num">$4.2 <small>/ 人日</small></div>
+        <p>3 天单人：15 会话、41 条成本记录、6,005 万 tokens、$12.61。成本不是财务项，是产品项。</p>
+      </div>
+      <div class="fact rv">
+        <div class="fk">F2 · 失败根因</div>
+        <div class="fv num">3 / 3 <small>次失败都是预算超限</small></div>
+        <p>不是模型错误，也不是工具错误。真缺陷是「用户无法预知一次任务要花多少」。</p>
+      </div>
+      <div class="fact rv">
+        <div class="fk">F3 · 零鉴权</div>
+        <div class="fv num">71 <small>个端点无中间件</small></div>
+        <p>全集中在 1 个 routes.py，Session 无 owner_id，白名单含解释器。这是 17.5 人日的改造，不是加个登录页。</p>
+      </div>
+    </div>
+
+    <div class="callout rv">
+      <div class="ic">!</div>
+      <div>
+        <h4>一个照抄 PRD 就会踩的坑：默认配额</h4>
+        <p>
+          PRD 拟定每人日预算 <code>$1.0</code>，而实测单人日均已是 <code>$4.2</code>——且这是本人熟练使用的数字。
+          若按原值上线，灰度第一天全体成员会被 429 拦住，而现象看起来是「系统坏了」。
+          处置：Sprint 3 的验收改为「默认值 = 实测 P95 × 1.5」，首版临时值每人日 $8、单任务 $2，观察两周再收。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section id="kpi">
+    <div class="sec-head">
+      <span class="sec-no">02</span>
+      <h2>北极星：周均「成员 × 完成任务数」</h2>
+      <span class="sec-note">基线 → v2.3 目标</span>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi rv">
+        <div class="kt">周完成任务数 <span>北极星</span></div>
+        <div class="kv"><span class="from num">~20</span><span class="arw">→</span><span class="to num">40</span></div>
+        <div class="track"><div class="fill" data-w="100%"></div></div>
+        <div class="note">4 人 × 每人每周 10 个</div>
+      </div>
+      <div class="kpi rv">
+        <div class="kt">首次任务耗时 TTV <span>采纳</span></div>
+        <div class="kv"><span class="from">未知</span><span class="arw">→</span><span class="to num">≤10<span style="font-size:13px">min</span></span></div>
+        <div class="track"><div class="fill" data-w="72%"></div></div>
+        <div class="note">登录 → 首个 completed，真人实测一次</div>
+      </div>
+      <div class="kpi rv">
+        <div class="kt">任务成功率 <span>效率</span></div>
+        <div class="kv"><span class="from num">75%</span><span class="arw">→</span><span class="to num">90%</span></div>
+        <div class="track"><div class="fill" data-w="90%" data-c="#0d9488"></div></div>
+        <div class="note">剔除预算失败后实为 100%，目标仍按严口径 90%</div>
+      </div>
+      <div class="kpi rv">
+        <div class="kt">越权发生数 <span>信任</span></div>
+        <div class="kv"><span class="from">结构性存在</span><span class="arw">→</span><span class="to num">0</span></div>
+        <div class="track"><div class="fill" data-w="100%" data-c="#0d9488"></div></div>
+        <div class="note">6 类资源 × 读写，越权一律 404</div>
+      </div>
+      <div class="kpi rv">
+        <div class="kt">单人日成本 <span>成本</span></div>
+        <div class="kv"><span class="from num">$4.2</span><span class="arw">→</span><span class="to num">≤$3</span></div>
+        <div class="track"><div class="fill" data-w="71%" data-c="#2563eb"></div></div>
+        <div class="note">按 owner 聚合当日 cost，可自助查询</div>
+      </div>
+      <div class="kpi rv">
+        <div class="kt">预算中断率 <span>成本</span></div>
+        <div class="kv"><span class="from num">20%</span><span class="arw">→</span><span class="to num">≤3%</span></div>
+        <div class="track"><div class="fill" data-w="85%" data-c="#2563eb"></div></div>
+        <div class="note">预估 + 事前确认替代「跑一半失败」</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="gantt">
+    <div class="sec-head">
+      <span class="sec-no">03</span>
+      <h2>排期与关键路径</h2>
+      <span class="sec-note">8 个 Sprint · 1 周 / 个 · 周五过闸门</span>
+    </div>
+
+    <div class="gantt rv">
+      <div class="g-grid">
+        <div class="g-cell"></div>
+        <div class="g-week now"><div class="wn">S0</div><div class="wd num">12/02</div></div>
+        <div class="g-week"><div class="wn">S1</div><div class="wd num">12/07</div></div>
+        <div class="g-week"><div class="wn">S2</div><div class="wd num">12/14</div></div>
+        <div class="g-week"><div class="wn">S3</div><div class="wd num">12/21</div></div>
+        <div class="g-week"><div class="wn">S4</div><div class="wd num">12/28</div></div>
+        <div class="g-week"><div class="wn">S5</div><div class="wd num">01/04</div></div>
+        <div class="g-week"><div class="wn">S6</div><div class="wd num">01/11</div></div>
+        <div class="g-week"><div class="wn">S7</div><div class="wd num">01/18</div></div>
+
+        <!-- lane 1 -->
+        <div class="g-cell lane lname"><i></i>安全执行面</div>
+        <div class="g-cell lane"><div class="blk c-h0">解释器开关</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"><div class="blk c-21">审计 · 检索 · 脱敏</div><div class="blk c-21">配额归因</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+
+        <!-- lane 2 -->
+        <div class="g-cell lane lname"><i></i>身份与访问</div>
+        <div class="g-cell lane"><div class="blk c-h0">lan 守卫</div></div>
+        <div class="g-cell lane"><div class="blk c-21">User · 口令 · 票据</div></div>
+        <div class="g-cell lane"><div class="blk c-21">鉴权中间件 · 登录页</div></div>
+        <div class="g-cell lane"><div class="blk c-21">成员名录后端</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"><div class="blk c-22">成员名录页</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+
+        <!-- lane 3 -->
+        <div class="g-cell lane lname"><i></i>隔离与权限</div>
+        <div class="g-cell lane"><div class="blk c-h0">工作区黑名单</div></div>
+        <div class="g-cell lane"><div class="blk c-21">owner_id · 迁移</div></div>
+        <div class="g-cell lane"><div class="blk c-21">会话隔离 · 审批</div></div>
+        <div class="g-cell lane"><div class="blk c-21">定时归属</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"><div class="blk c-22">定时归属 UI</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"><div class="blk c-23">定时补跑</div></div>
+
+        <!-- lane 4 -->
+        <div class="g-cell lane lname"><i></i>体验</div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"><div class="blk c-22">错误可读化</div><div class="blk c-22">引导 · 空状态</div></div>
+        <div class="g-cell lane"><div class="blk c-22">检索 · 断线恢复</div><div class="blk c-22">导出</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+
+        <!-- lane 5 -->
+        <div class="g-cell lane lname"><i></i>韧性 · 工程</div>
+        <div class="g-cell lane"><div class="blk c-h0">单实例锁</div></div>
+        <div class="g-cell lane"><div class="blk c-21">快照 20 份 · 恢复</div></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"></div>
+        <div class="g-cell lane"><div class="blk c-23">成本预估 · eval</div><div class="blk c-23">回归.sh</div></div>
+        <div class="g-cell lane lane-last"><div class="blk c-23">运维手册 · 复盘</div></div>
+
+        <!-- gate row -->
+        <div class="g-cell gate-row"></div>
+        <div class="g-cell gate-row"><div class="gate"><b></b>Gate A</div></div>
+        <div class="g-cell gate-row"></div>
+        <div class="g-cell gate-row"></div>
+        <div class="g-cell gate-row"><div class="gate"><b></b>Gate B</div></div>
+        <div class="g-cell gate-row"></div>
+        <div class="g-cell gate-row"><div class="gate"><b></b>Gate C</div></div>
+        <div class="g-cell gate-row"></div>
+        <div class="g-cell gate-row"><div class="gate"><b></b>Gate D</div></div>
+      </div>
+
+      <div class="glegend">
+        <span><i style="background:#fde68a"></i>H0 止血</span>
+        <span><i style="background:#c7d2fe"></i>v2.1 可信</span>
+        <span><i style="background:#99f6e4"></i>v2.2 好用</span>
+        <span><i style="background:#bfdbfe"></i>v2.3 韧性</span>
+        <span style="margin-left:auto;color:#98a2b3">关键路径：迁移 → owner_id → 中间件 → 会话隔离 → 审计 → 配额 → 灰度</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="rice">
+    <div class="sec-head">
+      <span class="sec-no">04</span>
+      <h2>优先级：RICE 只排序，三条硬规则才决策</h2>
+      <span class="sec-note">Top 10 / 30 · 估算值</span>
+    </div>
+
+    <div class="rice rv">
+      <div class="rr head">
+        <div>#</div><div>需求</div><div class="bar-c">RICE</div><div style="text-align:right">分数</div><div class="sp">落点</div>
+      </div>
+      <div class="rr"><div class="rk">1</div><div class="nm">解释器执行默认关<small>0.5 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="100%"></div></div></div><div class="sc num">19.0</div><div class="sp">H0</div></div>
+      <div class="rr"><div class="rk">2</div><div class="nm">lan 启动守卫<small>0.5 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="100%"></div></div></div><div class="sc num">19.0</div><div class="sp">H0</div></div>
+      <div class="rr"><div class="rk">3</div><div class="nm">定时任务归属<small>0.5 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="75%"></div></div></div><div class="sc num">14.3</div><div class="sp">S3</div></div>
+      <div class="rr"><div class="rk">4</div><div class="nm">工作区白名单 / 黑名单<small>1.0 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="71%"></div></div></div><div class="sc num">13.5</div><div class="sp">H0 · S2</div></div>
+      <div class="rr"><div class="rk">5</div><div class="nm">存量数据迁移<small>1.0 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="55%"></div></div></div><div class="sc num">10.5</div><div class="sp">S1</div></div>
+      <div class="rr"><div class="rk">6</div><div class="nm">结果导出<small>0.5 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="50%"></div></div></div><div class="sc num">9.5</div><div class="sp">S5</div></div>
+      <div class="rr"><div class="rk">7</div><div class="nm">审批归属<small>1.0 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="47%"></div></div></div><div class="sc num">9.0</div><div class="sp">S2</div></div>
+      <div class="rr"><div class="rk">8</div><div class="nm">错误可读化<small>1.0 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="47%"></div></div></div><div class="sc num">9.0</div><div class="sp">S4</div></div>
+      <div class="rr"><div class="rk">9</div><div class="nm">审计日志<small>1.5 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="45%"></div></div></div><div class="sc num">8.5</div><div class="sp">S3</div></div>
+      <div class="rr"><div class="rk">10</div><div class="nm">会话归属隔离<small>2.0 人日</small></div><div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="37%"></div></div></div><div class="sc num">7.1</div><div class="sp">S2</div></div>
+      <div class="rr" style="background:#fbfcfd">
+        <div class="rk">·</div>
+        <div class="nm" style="font-weight:500;color:#667085">口令 + 票据只排第 13<small>5.4 分 / 2.5 人日</small></div>
+        <div class="bar-c"><div class="bar-t"><div class="bar-f" data-w="28%" style="background:#cbd5e1"></div></div></div>
+        <div class="sc num" style="color:#98a2b3">5.4</div>
+        <div class="sp">S1–S2</div>
+      </div>
+    </div>
+    <p style="font-size:12px;color:#98a2b3;margin:10px 0 0;line-height:1.7">
+      排名低不等于不做。「口令 + 票据」贵、收益不外显，靠硬规则 R1（安全底线不可砍）保它不被砍——这正是路线图需要硬规则的原因。
+    </p>
+  </section>
+
+  <section id="detail">
+    <div class="sec-head">
+      <span class="sec-no">05</span>
+      <h2>四个阶段，各自只承诺一件事</h2>
+      <span class="sec-note">不达出口不进下一步</span>
+    </div>
+
+    <div class="detail">
+      <div class="dt rv" style="--c:#d97706;--cbg:#fffaeb">
+        <div class="dh"><span class="tag">H0</span><h3>止血 · 先关窗再装门锁</h3></div>
+        <dl>
+          <dt>范围</dt><dd>解释器开关 · lan 守卫 · 工作区路径黑名单 · 单实例互斥锁 · 87 项回归</dd>
+          <dt>不做</dt><dd>登录页、数据模型、前端路由。只碰后端开关。</dd>
+          <dt>理由</dt><dd>两处最危险的暴露面合计 1.0 人日即可消除；等三周做完鉴权，是把低成本确定性收益压在后面排队。</dd>
+        </dl>
+        <div class="gate-line"><b>Gate A</b> 4 条手动验证全过 + 87 断言全绿 + 旧数据哈希未变</div>
+      </div>
+
+      <div class="dt rv" style="--c:#4f46e5;--cbg:#eef2ff">
+        <div class="dh"><span class="tag">v2.1</span><h3>可信 · 默认拒绝</h3></div>
+        <dl>
+          <dt>范围</dt><dd>S1 地基（User / owner_id / 迁移 / 快照）· S2 门禁（中间件 / 登录 / 隔离 / 审批）· S3 留痕（审计 / 配额 / 名录）</dd>
+          <dt>不做</dt><dd>体验改造。灰度期只允许修闸门暴露的问题。</dd>
+          <dt>风险</dt><dd>71 端点漏挂一处即留后门 → 用「遍历 routes 逐条打无票据请求」的断言，不用人工清单。</dd>
+        </dl>
+        <div class="gate-line"><b>Gate B</b> 越权断言 ≥12 项全绿 + 迁移计数一致 + 灰度 1 人 3 天无事故</div>
+      </div>
+
+      <div class="dt rv" style="--c:#0d9488;--cbg:#effcf9">
+        <div class="dh"><span class="tag">v2.2</span><h3>好用 · 十分钟</h3></div>
+        <dl>
+          <dt>范围</dt><dd>错误可读化 · 三步引导 + 三种空状态 · 检索 · 断线恢复 · 导出 · 成员名录页</dd>
+          <dt>不做</dt><dd>不加新能力。TTV 不达标时只删流程，不加文案。</dd>
+          <dt>并行</dt><dd>灰度巡检每天 20 分钟，不占编码日——所以灰度与体验改造能真正并行。</dd>
+        </dl>
+        <div class="gate-line"><b>Gate C</b> 真人 TTV ≤10 分钟（不求助）+ 成功率 ≥90% + 拔网重连无缺口</div>
+      </div>
+
+      <div class="dt rv" style="--c:#2563eb;--cbg:#eff6ff">
+        <div class="dh"><span class="tag">v2.3</span><h3>韧性 · 可预期</h3></div>
+        <dl>
+          <dt>范围</dt><dd>成本前置预估 · eval 集 15 条 + 路由命中率 · SSE 连接治理 · 回归.sh 一体化 · 定时补跑 · 运维手册</dd>
+          <dt>不做</dt><dd>不做 token 精确预测。只展示「同类任务历史区间 + 样本数」。</dd>
+          <dt>理由</dt><dd>F2 已证明问题在「无事前提问」，不在预测精度。</dd>
+        </dl>
+        <div class="gate-line"><b>Gate D</b> 4 周稳定 + 成本 ≤$3/人日 + 预算中断 ≤3% + 命中率有数</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="anti">
+    <div class="sec-head">
+      <span class="sec-no">06</span>
+      <h2>反路线图：明确不做，并写清翻案条件</h2>
+      <span class="sec-note">不做也是一种承诺</span>
+    </div>
+
+    <div class="anti rv">
+      <div class="ar"><div class="an">账号密码 / 找回 / 第三方登录</div><div class="aw">5 人熟人场景，口令 + 名录 + 踢人已覆盖真实威胁；密码体系的运维成本远超收益。</div><div class="at"><b>翻案</b>成员 &gt; 10 人</div></div>
+      <div class="ar"><div class="an">多租户与计费结算</div><div class="aw">单实例共享一份 Key，本期只做归因不做结算。</div><div class="at"><b>翻案</b>需要向他人收费</div></div>
+      <div class="ar"><div class="an">公网部署 / 容器沙箱</div><div class="aw">威胁模型是「同网段熟人」，不是「互联网陌生人」。沙箱是另一个量级的工程。</div><div class="at"><b>翻案</b>有公网诉求且过安全评审</div></div>
+      <div class="ar"><div class="an">SQLite / Redis / Postgres</div><div class="aw">JSON + 文件锁 + 快照在单机 5 人下够用，且保住「文件即真相」这个设计承诺。</div><div class="at"><b>翻案</b>&gt;2,000 会话或需多 worker</div></div>
+      <div class="ar"><div class="an">精确 token 预估</div><div class="aw">已观测到的失败原因不是精度不足，而是无事前提问。先解决有无，再谈准不准。</div><div class="at"><b>翻案</b>积累 ≥200 条同类样本</div></div>
+      <div class="ar"><div class="an">移动 App / 离线模式</div><div class="aw">响应式已覆盖 390px，窄屏抽屉可用。</div><div class="at"><b>翻案</b>有明确诉求</div></div>
+      <div class="ar"><div class="an">开源与许可治理</div><div class="aw">已排除，不在本期战略内。</div><div class="at">—</div></div>
+    </div>
+  </section>
+
+  <footer>
+    <p class="fnote">
+      <b>文档</b> 产品路线图与迭代规划 v1.0，2026-12-01 起草，配套 <code style="background:#eef1f4;padding:1px 5px;border-radius:4px;font-size:11.5px">产品路线图与迭代规划-v1.0.md</code>（含 Sprint 任务板、Gate 细则、需求池 30 项、与 PRD 的偏离对照）。<br>
+      <b>口径</b> 除标注「实测」外均为估算，不确定度 ±30%；与 PRD 冲突时以路线图为准，并回写 PRD 标注偏离。<br>
+      <b>下一次更新</b> 每个 Sprint 末追加一行迭代记录（计划 / 实际 / 出口 / 偏差原因），不改结论只补证据。
+    </p>
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  function paint(){
+    document.querySelectorAll('.kpi .fill,.rice .bar-f').forEach(function(f,i){
+      var w = f.getAttribute('data-w') || '0%';
+      var c = f.getAttribute('data-c');
+      if(c) f.style.background = c;
+      f.style.transitionDelay = Math.min(i*22, 320) + 'ms';
+      f.style.width = w;
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', paint);
+  } else { paint(); }
+})();
+</script>
+</body>
+</html>

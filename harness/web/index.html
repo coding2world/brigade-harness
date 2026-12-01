@@ -145,7 +145,7 @@
         <!-- ---------- 插件市场页 ---------- -->
         <div id="view-market" class="view page-view">
           <div class="page-head">
-            <div><h2>插件市场</h2><p class="page-sub">浏览、安装与启用社区插件</p></div>
+            <div><h2>插件市场</h2><p class="page-sub">两个分支：插件（技能 / 子代理 / MCP）与剧本（可复用任务流程）</p></div>
             <button id="btn-market-refresh" class="btn-ghost" type="button"><span data-icon="refresh"></span>刷新</button>
           </div>
           <div class="card market-top">
@@ -161,12 +161,18 @@
             <div class="market-catalog">
               <div class="section-head">
                 <span>目录 <span id="catalog-count" class="count-pill small">0</span></span>
-                <label class="inline-search"><span data-icon="search"></span><input id="catalog-search" type="text" placeholder="搜索插件…"></label>
+                <div class="market-catalog-tools">
+                  <div class="segments market-branches" id="market-kind-filter">
+                    <button class="segment active" type="button" data-kind="plugin">插件 <span id="branch-plugin-count" class="count-pill small">0</span></button>
+                    <button class="segment" type="button" data-kind="playbook">剧本 <span id="branch-playbook-count" class="count-pill small">0</span></button>
+                  </div>
+                  <label class="inline-search"><span data-icon="search"></span><input id="catalog-search" type="text" placeholder="搜索插件或剧本…"></label>
+                </div>
               </div>
               <div id="catalog-grid" class="catalog-grid"></div>
             </div>
             <div class="market-installed">
-              <div class="section-head"><span>已安装 <span id="installed-count" class="count-pill small">0</span></span></div>
+              <div class="section-head"><span><span id="installed-title">已安装插件</span> <span id="installed-count" class="count-pill small">0</span></span></div>
               <div id="installed-list" class="installed-list"></div>
             </div>
           </div>

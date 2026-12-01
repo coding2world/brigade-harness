@@ -13,7 +13,7 @@ build/
 logs/
 *.db
 *.sqlite3
-sessions/
+/sessions/
 screenshot*/ 
 
 # 本地配置（含密钥）

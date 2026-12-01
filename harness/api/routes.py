@@ -35,7 +35,26 @@ def build_router(ctx: Context) -> APIRouter:
     # ---------------------------------------------------------------- 基础
     @api.get("/health")
     async def health() -> dict[str, Any]:
-        return {"ok": True, "service": "brigade-harness", "version": "2.0.0", "root": str(ctx.root)}
+        """健康自检：同时暴露「监听在哪、是否对外、解释器开没开」。
+
+        前端用 exposure 字段渲染「仅本机 / 局域网可访问」徽章；
+        管理员一眼就能看出这台实例是不是正敞在同网段上。
+        """
+        bind = dict(getattr(ctx, "server_bind", {}) or {})
+        lan = bool(bind.get("lan"))
+        return {
+            "ok": True,
+            "service": "brigade-harness",
+            "version": "2.0.0",
+            "root": str(ctx.root),
+            "server": bind,
+            "exposure": {
+                "lan": lan,
+                "label": "局域网可访问" if lan else "仅本机",
+                "warning": "未启用鉴权，同网段任何设备均可访问" if lan else "",
+            },
+            "execution": {"allow_interpreters": core_config.allow_interpreters()},
+        }
 
     @api.get("/bootstrap")
     async def bootstrap() -> dict[str, Any]:
@@ -264,23 +283,37 @@ def build_router(ctx: Context) -> APIRouter:
     # ------------------------------------------------------------------ tasks
     @api.post("/chat")
     async def chat(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        prompt = (payload.get("prompt") or "").strip()
+        prompt = str(payload.get("prompt") or "").strip()
         if not prompt:
             raise HTTPException(400, "prompt 不能为空")
         sessions = need(ctx.sessions, "sessions")
-        sid = payload.get("session_id")
-        if not sid:
+
+        # 只接受白名单字段：避免客户端注入 status/plan/results/worktree_path 等内部状态
+        allowed = {
+            "mode", "playbook", "skills", "budget_usd", "worktree_project",
+            "max_rounds", "max_concurrency", "approval", "title", "workspace",
+        }
+        extra: dict[str, Any] = {key: payload[key] for key in allowed if key in payload}
+
+        sid = str(payload.get("session_id") or "").strip()
+        if sid:
+            if sessions.get(sid) is None:
+                raise HTTPException(404, "会话不存在")
+        else:
             sess = sessions.create(
                 {
-                    "title": prompt[:30],
-                    "workspace": payload.get("workspace", ""),
-                    "mode": payload.get("mode", "standard"),
-                    "playbook": payload.get("playbook"),
-                    "skills": payload.get("skills", []),
+                    "title": str(extra.pop("title", "") or prompt[:30])[:60],
+                    "workspace": extra.pop("workspace", ""),
+                    "mode": extra.get("mode", "standard"),
+                    "playbook": extra.get("playbook"),
+                    "skills": extra.get("skills", []),
                 }
             )
             sid = sess["id"]
-        task = sessions.create_task({**payload, "session_id": sid, "prompt": prompt})
+        # workspace 只用于新建会话决定 root，不进 task（防止注入任意目录）
+        extra.pop("workspace", None)
+
+        task = sessions.create_task({**extra, "session_id": sid, "prompt": prompt})
         loop = need(ctx.loop, "loop")
         spawn(loop.run(task["id"]))
         return task

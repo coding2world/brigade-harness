@@ -31,6 +31,14 @@ _WRITE_HINTS = (
     "modify", "upload", "replace", "truncate", "chmod", "kill", "stop", "start",
 )
 
+# 明确的只读语义片段：仅这些外部（MCP）工具无需审批，其余一律按敏感处理，
+# 避免 `mcp__x__exec` / `mcp__x__shell` / `mcp__x__force_merge` 因关键词表缺失而免审批。
+_READONLY_HINTS = (
+    "read", "list", "get", "search", "find", "query", "fetch", "describe",
+    "show", "view", "info", "status", "stat", "check", "lookup", "resolve",
+    "browse", "inspect", "count", "summar", "explain", "preview",
+)
+
 # MCP 配置中可能承载密钥的字段名片段（小写、去掉分隔符后比较）
 _SECRET_HINTS = (
     "authorization", "apikey", "token", "secret", "password", "passwd",
@@ -215,7 +223,8 @@ class ToolRegistry:
         if not name:
             raise ToolError("工具名为空")
         if name.startswith("builtin__"):
-            return await builtin.run_builtin(name, arguments, base)
+            execution = self.ctx.cfg.get("execution") or {}
+            return await builtin.run_builtin(name, arguments, base, execution)
         if name.startswith("plugin__"):
             if name not in self._plugin_bodies:
                 self._plugin_commands()
@@ -263,18 +272,25 @@ class ToolRegistry:
 
     # ------------------------------------------------------------------ 审批
     def sensitive(self, name: str) -> bool:
-        """判断工具是否需要审批：写文件、跑命令、MCP 写类工具。"""
+        """判断工具是否需要审批：写文件 / 跑命令 / 委派 / 外部 MCP 工具默认敏感。"""
         if not name:
             return False
         if name == "subagent__delegate":
             return True  # 委派需审批，防止子代理内部绕过审批链
         if name in builtin.SENSITIVE_NAMES:
             return True
-        if name.startswith("builtin__") or name.startswith("plugin__"):
+        if name.startswith("builtin__"):
             return False
+        if name.startswith("plugin__"):
+            return False  # 插件组件是提示词类资产，不是可执行工具
         short = name.split("__", 1)[1] if "__" in name else name
         lowered = short.lower()
-        return any(hint in lowered for hint in _WRITE_HINTS)
+        if any(hint in lowered for hint in _WRITE_HINTS):
+            return True
+        # 外部（MCP）工具无法预知副作用：只有明确只读语义才豁免，其余一律要求审批
+        if any(hint in lowered for hint in _READONLY_HINTS):
+            return False
+        return True
 
     # ------------------------------------------------------------------ MCP 管理
     def servers(self) -> list[dict[str, Any]]:

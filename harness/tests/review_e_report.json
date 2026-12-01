@@ -1,0 +1,403 @@
+{
+  "endpoints_missing": [],
+  "pageerrors": [],
+  "console_errors": [
+    "[approval] Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "[bootfail] Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "api_4xx": [
+    [
+      404,
+      "POST",
+      "/api/approvals/a_rvwe"
+    ],
+    [
+      500,
+      "GET",
+      "/api/bootstrap"
+    ]
+  ],
+  "xss": {
+    "render": {
+      "flags": [
+        [
+          "__xss1",
+          false
+        ],
+        [
+          "__xss2",
+          false
+        ],
+        [
+          "__xss3",
+          false
+        ],
+        [
+          "__xss4",
+          false
+        ],
+        [
+          "__xss5",
+          false
+        ],
+        [
+          "__xss6",
+          false
+        ],
+        [
+          "__xss7",
+          false
+        ]
+      ],
+      "imgTagsInjected": 0,
+      "scriptTags": 0,
+      "sessionListShowsLiteral": true,
+      "markdownEscaped": true,
+      "codeEscaped": true,
+      "jsonEscaped": true,
+      "escapeHtml": "&lt;b&gt;&quot;x&quot;&lt;/b&gt;"
+    }
+  },
+  "sse": {
+    "dedupe": {
+      "requests": [
+        "?after_seq=0",
+        "?after_seq=2"
+      ],
+      "secondHasAfterSeq": true,
+      "text": "dedup任务开始 · dAssistantAAABBB",
+      "duplicated": false
+    },
+    "afterSend": {
+      "opened": 1,
+      "closed": 0
+    },
+    "afterSwitch": {
+      "opened": 1,
+      "closed": 0,
+      "stillOpen": 1
+    },
+    "afterBack": {
+      "opened": 1,
+      "closed": 0
+    },
+    "afterDelete": {
+      "opened": 1,
+      "closed": 1
+    }
+  },
+  "race": {
+    "sessionRestore": {
+      "skillsSelected": [],
+      "skillsCountText": "0",
+      "playbookSelect": "",
+      "inputDisabled": true,
+      "workspaceValue": "",
+      "modeBadge": "Plan 规划"
+    },
+    "historyRestore": {
+      "tasksInSession": 1,
+      "userBubbles": 0,
+      "assistantBubbles": 1,
+      "textLen": 27,
+      "sid": "s_67d46aa64eb2"
+    },
+    "triggerRoundtrip": {
+      "rvw-e-daily": {
+        "type": "daily",
+        "time": "08:15",
+        "interval": "60",
+        "once": "2030-01-02T10:30",
+        "cron": "0 9 * * 1-5",
+        "weekdays": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+        ],
+        "visibleTime": true,
+        "visibleWeek": false,
+        "visibleInterval": false,
+        "visibleOnce": false,
+        "visibleCron": false
+      },
+      "rvw-e-weekly": {
+        "type": "weekly",
+        "time": "07:30",
+        "interval": "60",
+        "once": "2030-01-02T10:30",
+        "cron": "0 9 * * 1-5",
+        "weekdays": [
+          "1",
+          "3",
+          "5"
+        ],
+        "visibleTime": true,
+        "visibleWeek": true,
+        "visibleInterval": false,
+        "visibleOnce": false,
+        "visibleCron": false
+      },
+      "rvw-e-interval": {
+        "type": "interval",
+        "time": "07:30",
+        "interval": "2",
+        "once": "2030-01-02T10:30",
+        "cron": "0 9 * * 1-5",
+        "weekdays": [
+          "1",
+          "3",
+          "5"
+        ],
+        "visibleTime": false,
+        "visibleWeek": false,
+        "visibleInterval": true,
+        "visibleOnce": false,
+        "visibleCron": false
+      },
+      "rvw-e-cron": {
+        "type": "cron",
+        "time": "07:30",
+        "interval": "2",
+        "once": "2030-01-02T10:30",
+        "cron": "*/5 * * * *",
+        "weekdays": [
+          "1",
+          "3",
+          "5"
+        ],
+        "visibleTime": false,
+        "visibleWeek": false,
+        "visibleInterval": false,
+        "visibleOnce": false,
+        "visibleCron": true
+      },
+      "rvw-e-once": {
+        "type": "once",
+        "time": "07:30",
+        "interval": "2",
+        "once": "2030-01-02T10:30",
+        "cron": "*/5 * * * *",
+        "weekdays": [
+          "1",
+          "3",
+          "5"
+        ],
+        "visibleTime": false,
+        "visibleWeek": false,
+        "visibleInterval": false,
+        "visibleOnce": true,
+        "visibleCron": false
+      }
+    },
+    "scheduleRunToast": [
+      "已停用 rvw-e-daily",
+      "已触发运行，task_id=t_fe14b50d0d9b"
+    ],
+    "scheduleRunHistory": [
+      {
+        "status": "ok",
+        "task": "t_fe14b50d0d9b",
+        "error": ""
+      }
+    ],
+    "sendThenSwitch": {
+      "currentSid": "s_051b82db02b4",
+      "userMsgsInTarget": 1,
+      "errors": [],
+      "sending": false
+    },
+    "newThenSendCreated": 1,
+    "rapidSwitchErrors": [],
+    "approvalAfterTaskDone": {
+      "before": {
+        "modal": true,
+        "tool": "shell",
+        "args": "{\n  \"cmd\": \"rm -rf /tmp/x\"\n}",
+        "cancelHidden": true,
+        "taskDone": 1
+      },
+      "after404": {
+        "modalStillOpen": true,
+        "buttonsEnabled": true,
+        "toasts": [
+          "审批失败：审批不存在"
+        ]
+      }
+    },
+    "bootFailure": {
+      "bootError": true,
+      "text": "无法连接后端启动数据加载失败：boom。请确认 harness 服务已启动。重试",
+      "connOffline": "conn-status offline",
+      "bodyText": 738,
+      "canType": false,
+      "newPageErrors": 0
+    }
+  },
+  "mobile": [
+    {
+      "view": "chat",
+      "docScrollW": 390,
+      "bodyScrollW": 390,
+      "clientW": 390,
+      "viewScrollW": 390,
+      "viewClientW": 390,
+      "overflowing": [],
+      "overflowX": false
+    },
+    {
+      "view": "memory",
+      "docScrollW": 390,
+      "bodyScrollW": 390,
+      "clientW": 390,
+      "viewScrollW": 390,
+      "viewClientW": 390,
+      "overflowing": [],
+      "overflowX": false
+    },
+    {
+      "view": "market",
+      "docScrollW": 390,
+      "bodyScrollW": 390,
+      "clientW": 390,
+      "viewScrollW": 393,
+      "viewClientW": 390,
+      "overflowing": [
+        "source-chip"
+      ],
+      "overflowX": false
+    },
+    {
+      "view": "playbooks",
+      "docScrollW": 390,
+      "bodyScrollW": 390,
+      "clientW": 390,
+      "viewScrollW": 390,
+      "viewClientW": 390,
+      "overflowing": [],
+      "overflowX": false
+    },
+    {
+      "view": "schedules",
+      "docScrollW": 390,
+      "bodyScrollW": 390,
+      "clientW": 390,
+      "viewScrollW": 390,
+      "viewClientW": 390,
+      "overflowing": [],
+      "overflowX": false
+    },
+    {
+      "view": "settings-drawer",
+      "left": 24,
+      "right": 390,
+      "width": 366,
+      "docScrollW": 390,
+      "clientW": 390,
+      "overflowX": false
+    }
+  ],
+  "schedules": [
+    {
+      "name": "rvw-e-daily",
+      "created": true,
+      "trigger": {
+        "type": "cron",
+        "expr": "15 8 * * *"
+      },
+      "trigger_text": "每天 08:15",
+      "next_run_at": "2026-12-02T08:15:00",
+      "mode": "auto"
+    },
+    {
+      "name": "rvw-e-weekly",
+      "created": true,
+      "trigger": {
+        "type": "cron",
+        "expr": "30 7 * * 1,3,5"
+      },
+      "trigger_text": "每周周一、周三、周五 07:30",
+      "next_run_at": "2026-12-02T07:30:00",
+      "mode": "auto"
+    },
+    {
+      "name": "rvw-e-interval",
+      "created": true,
+      "trigger": {
+        "type": "interval",
+        "seconds": 120
+      },
+      "trigger_text": "每隔 2 分钟",
+      "next_run_at": "2026-12-01T19:53:47",
+      "mode": "auto"
+    },
+    {
+      "name": "rvw-e-cron",
+      "created": true,
+      "trigger": {
+        "type": "cron",
+        "expr": "*/5 * * * *"
+      },
+      "trigger_text": "按 cron「*/5 * * * *」执行",
+      "next_run_at": "2026-12-01T19:55:00",
+      "mode": "auto"
+    },
+    {
+      "name": "rvw-e-once",
+      "created": true,
+      "trigger": {
+        "type": "once",
+        "at": "2030-01-02T10:30:00"
+      },
+      "trigger_text": "2030-01-02 10:30 执行一次",
+      "next_run_at": "2030-01-02T10:30:00",
+      "mode": "auto"
+    },
+    {
+      "ui": {
+        "statusText": "运行中任务数1（启用 0）下次触发—轮询20s服务器时间2026-12-01 19:51:42",
+        "cards": 1,
+        "toggle": true,
+        "editFill": {
+          "type": "daily",
+          "prompt": "ping",
+          "budget": "0.5",
+          "name": "rvw-e-daily"
+        },
+        "runNow": true,
+        "historyRows": 0,
+        "validation": {
+          "emptyName": "名称为必填项",
+          "emptyPrompt": "提示词为必填项",
+          "noWeekday": "请至少选择一个星期",
+          "badCron": "cron 需要 5 个字段：分 时 日 月 周"
+        }
+      }
+    }
+  ],
+  "playbooks": {
+    "xssCard": {
+      "stepsText": "步骤 3",
+      "descHTML": "&lt;img src=x onerror=\"window.__xss4=1\"&gt;",
+      "total": 23
+    },
+    "before": 23,
+    "searchFiltered": 1,
+    "preview": {
+      "steps": 3,
+      "count": "3"
+    },
+    "after": 24,
+    "created": true,
+    "editReadonlyName": true,
+    "edited": true,
+    "tryRun": {
+      "chatActive": true,
+      "picked": "rvw-e-ui"
+    },
+    "confirmShown": true,
+    "deleted": true
+  },
+  "notes": []
+}

@@ -32,6 +32,9 @@ DEFAULTS: dict[str, Any] = {
         "max_concurrency": 3,
         "budget_usd": 0.0,
         "approval": "sensitive",
+        # 「以脚本为参数」的执行（python3 x.py / pytest / node x.js / go run）等价于
+        # 在本机运行任意代码，默认关闭；开启需管理员显式确认（FR-09）。
+        "allow_interpreters": False,
     },
     "paths": {
         "skills": "skills",
@@ -100,4 +103,32 @@ def safe_config(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     llm["api_key_set"] = bool(key)
     llm["api_key"] = util.mask_key(key)
     data["llm"] = llm
+    execution = dict(data.get("execution") or {})
+    execution["allow_interpreters"] = allow_interpreters(execution)
+    data["execution"] = execution
     return data
+
+
+# ===================================================================== 执行策略
+INTERPRETER_ENV = "HARNESS_ALLOW_INTERPRETERS"
+
+
+def env_flag(name: str, default: bool = False) -> bool:
+    """读布尔型环境变量（"1"/"true"/"yes"/"on" 为真）。"""
+    value = os.environ.get(name)
+    if value is None or value.strip() == "":
+        return default
+    return util.as_bool(value, default)
+
+
+def allow_interpreters(execution: dict[str, Any] | None = None) -> bool:
+    """解释器执行是否放行：环境变量 > 传入的 execution 段 > 落盘配置。
+
+    环境变量优先，是为了运维在紧急情况下能临时开启/强制关闭（重启生效），
+    不必去改 JSON；业务侧（工具闸门、设置页、启动横幅）统一走这一个判断。
+    """
+    env = os.environ.get(INTERPRETER_ENV)
+    if env is not None and env.strip() != "":
+        return util.as_bool(env, False)
+    section = execution if isinstance(execution, dict) else (load().get("execution") or {})
+    return util.as_bool(section.get("allow_interpreters"), False)

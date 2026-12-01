@@ -485,8 +485,9 @@ body.rb-hidden #rightbar { display: none; }
 
 .market-top { max-width: 1200px; width: 100%; margin: 0 auto 16px; }
 .source-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.source-chip { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: 6px 10px; font-size: 11.5px; }
-.source-chip .src-path { font-family: var(--mono); color: var(--text-2); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-chip { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: 6px 10px; font-size: 11.5px; min-width: 0; max-width: 100%; }
+.source-chip .src-path { font-family: var(--mono); color: var(--text-2); max-width: 260px; min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-chip .muted { white-space: nowrap; flex: 0 0 auto; }
 .src-del { border: 0; background: transparent; color: var(--text-3); display: flex; padding: 2px; }
 .src-del:hover { color: var(--danger); }
 .add-source { display: flex; align-items: center; gap: 8px; }
@@ -500,6 +501,15 @@ body.rb-hidden #rightbar { display: none; }
 .cc-top { display: flex; align-items: flex-start; gap: 10px; }
 .cc-ico { width: 34px; height: 34px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .cc-name { font-size: 13px; font-weight: 600; }
+.market-catalog-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.market-branches .segment { display: inline-flex; align-items: center; gap: 5px; }
+.market-branches .count-pill { font-size: 9px; padding: 0 5px; }
+.kind-badge {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 20px;
+  font-size: 9.5px; line-height: 15px; font-weight: 600; vertical-align: middle;
+  background: var(--accent-soft); color: var(--accent);
+}
+.kind-badge.pb { background: var(--panel-2); color: var(--text-2); border: 1px solid var(--border); }
 .cc-ver { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
 .cc-desc { font-size: 11.5px; color: var(--text-2); min-height: 34px; }
 .cc-meta { font-size: 10.5px; color: var(--text-3); }

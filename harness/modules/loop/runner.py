@@ -27,6 +27,13 @@ class AgentLoop(LoopRunner):
         self.ctx: Context = ctx
         self._cancelled: set[str] = set()
         self._sem: asyncio.Semaphore | None = None
+        # task_id -> 正在运行的协程。cancel 时真正 cancel 掉，
+        # 否则主循环仍会在 await LLM / await 审批里空转，返回后还继续执行工具。
+        self._jobs: dict[str, asyncio.Task] = {}
+        # 子代理共享同一 root 并行时的写互斥：写类工具串行，读类不受影响。
+        self._write_lock = asyncio.Lock()
+        # 子代理并发闸门（独立于主任务闸门），防止子代理绕过 max_concurrency 无限并发。
+        self._sub_sem = asyncio.Semaphore(4)
 
     # ------------------------------------------------------------------ 基础设施
     def _emit(self, task_id: str, event: str, data: dict[str, Any]) -> None:
@@ -187,20 +194,26 @@ class AgentLoop(LoopRunner):
     # ------------------------------------------------------------------ Protocol
     async def run(self, task_id: str, resume: bool = False) -> None:
         """``app.py`` 已用 ``asyncio.create_task`` 调用本方法，此处绝不再套 create_task。"""
-        async with self._semaphore():
-            try:
-                await self._execute(task_id, resume)
-            except asyncio.CancelledError:
-                # 外部取消：标记集合 + cancelled 终态，绝不向外抛
-                self._cancelled.add(task_id)
-                self._mark_status(task_id, "cancelled")
-                self._emit(task_id, "cancelled", {"id": task_id})
-            except Exception as exc:  # noqa: BLE001  任何未捕获异常都收敛为 failed + error
-                self._mark_status(task_id, "failed", str(exc))
-                self._emit(task_id, "error", {"message": f"{type(exc).__name__}: {exc}"})
+        current = asyncio.current_task()
+        if current is not None:
+            self._jobs[task_id] = current
+        try:
+            async with self._semaphore():
+                try:
+                    await self._execute(task_id, resume)
+                except asyncio.CancelledError:
+                    # 外部取消（cancel 已 cancel 本协程）：收敛为 cancelled 终态，绝不向外抛
+                    self._cancelled.add(task_id)
+                    self._mark_status(task_id, "cancelled")
+                    self._emit(task_id, "cancelled", {"id": task_id})
+                except Exception as exc:  # noqa: BLE001  任何未捕获异常都收敛为 failed + error
+                    self._mark_status(task_id, "failed", str(exc))
+                    self._emit(task_id, "error", {"message": f"{type(exc).__name__}: {exc}"})
+        finally:
+            self._jobs.pop(task_id, None)
 
     def cancel(self, task_id: str) -> bool:
-        """标记取消集合，Task 置 cancelled，emit ``cancelled``。"""
+        """置取消标记并**真正取消**运行中的协程，避免只置状态后仍继续执行工具。"""
         try:
             task = self.ctx.sessions.get_task(task_id)
         except Exception:  # noqa: BLE001
@@ -210,19 +223,28 @@ class AgentLoop(LoopRunner):
         self._cancelled.add(task_id)
         task["status"] = "cancelled"
         self._save(task)
-        self._emit(task_id, "cancelled", {"id": task_id})
+        job = self._jobs.get(task_id)
+        if job is not None and not job.done():
+            # 打断 await LLM / await 审批；cancelled 事件由 run 的 CancelledError 分支统一发出
+            job.cancel()
+        else:
+            self._emit(task_id, "cancelled", {"id": task_id})
         return True
 
     async def resume(self, task_id: str) -> bool:
-        """仅 paused 任务可继续；创建新的 run 任务并返回 True。"""
+        """仅 paused 任务可继续；同一任务已在运行时拒绝，避免双开导致步骤重跑与重复计费。"""
         try:
             task = self.ctx.sessions.get_task(task_id)
         except Exception:  # noqa: BLE001
             task = None
         if not task or str(task.get("status") or "") != "paused":
             return False
+        existing = self._jobs.get(task_id)
+        if existing is not None and not existing.done():
+            return False
         self._cancelled.discard(task_id)
         job = asyncio.create_task(self.run(task_id, resume=True))
+        self._jobs[task_id] = job  # 立即占位，堵住 create_task 到 run 登记之间的双开窗口
         _KEEP_ALIVE.add(job)
         job.add_done_callback(_KEEP_ALIVE.discard)
         return True
@@ -494,11 +516,17 @@ class AgentLoop(LoopRunner):
                 return
 
         # 9) 全部完成：reflect(memory) → cost → task_done → orc.finish
+        # 取消竞态：reflect 是 await LLM 的慢操作，期间可能被 cancel。每步前检查，
+        # 避免 cancelled 之后仍写 completed、补发 cost/task_done（会把终态覆盖回去）。
+        if self.is_cancelled(tid):
+            return
         final = "\n\n".join(o for o in final_outputs if o)
         try:
             note = await self.ctx.brain.reflect(task, final)
         except Exception:  # noqa: BLE001
             note = ""
+        if self.is_cancelled(tid):
+            return
         self._emit_once(tid, "memory", {"path": str(note or "")})
 
         task["status"] = "completed"
@@ -593,24 +621,16 @@ class AgentLoop(LoopRunner):
                     "arguments": dict(arguments),
                 }
             elif name == _common.DELEGATE_NAME:
-                # 子代理：精简内循环，不递归派生
-                try:
-                    report = await run_subagent(
-                        self.ctx, task_id, arguments, list(by_name.values()), task_root, mode,
-                        approval={
-                            "task_id": task_id,
-                            "session_id": session_id,
-                            "policy": str(self.ctx.config()["execution"].get("approval") or "sensitive"),
-                            "always_allow": always_allow,
-                        },
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    report = f"子代理执行失败：{type(exc).__name__}: {exc}"
+                # 子代理：独立并发闸门 + 超时 + 预算 + 写锁，失败不炸主循环
+                report, sub_error = await self._run_subagent_guarded(
+                    task_id, arguments, list(by_name.values()), task_root, mode,
+                    session_id, always_allow,
+                )
                 result = {
                     "call_id": call_id,
                     "name": name,
                     "content": str(report or ""),
-                    "is_error": False,
+                    "is_error": bool(sub_error),
                     "duration_ms": 0,
                     "started_at": started_at,
                     "origin": "builtin",
@@ -646,3 +666,59 @@ class AgentLoop(LoopRunner):
             return result
 
         return list(await asyncio.gather(*(one(call) for call in calls)))
+
+    async def _run_subagent_guarded(
+        self,
+        task_id: str,
+        arguments: dict[str, Any],
+        tools: list[dict[str, Any]],
+        task_root: str,
+        mode: str,
+        session_id: str,
+        always_allow: set[str],
+    ) -> tuple[str, bool]:
+        """执行一个子代理，返回 ``(报告, 是否出错)``。
+
+        - 同轮多个 delegate 调用经 ``_execute_calls`` 的 gather 并行进入这里；
+        - ``_sub_sem`` 限流，防止子代理绕过主任务 ``max_concurrency``；
+        - ``wait_for`` 超时兜底，避免单个子代理卡死拖住整轮；
+        - 失败/超时收敛为错误报告（``is_error=True``），不影响父任务继续。
+        """
+        exec_cfg = self.ctx.config().get("execution") or {}
+        try:
+            timeout = float(exec_cfg.get("subagent_timeout") or 180)
+        except (TypeError, ValueError):
+            timeout = 180.0
+        try:
+            rounds = max(1, int(arguments.get("rounds") or exec_cfg.get("subagent_rounds") or 4))
+        except (TypeError, ValueError):
+            rounds = 4
+        try:
+            budget = float(arguments.get("budget_usd") or exec_cfg.get("subagent_budget_usd") or 0)
+        except (TypeError, ValueError):
+            budget = 0.0
+
+        try:
+            async with self._sub_sem:
+                report = await asyncio.wait_for(
+                    run_subagent(
+                        self.ctx, task_id, arguments, tools, task_root, mode,
+                        approval={
+                            "task_id": task_id,
+                            "session_id": session_id,
+                            "policy": str(exec_cfg.get("approval") or "sensitive"),
+                            "always_allow": always_allow,
+                        },
+                        rounds=rounds,
+                        budget_usd=budget,
+                        write_lock=self._write_lock,
+                    ),
+                    timeout=timeout,
+                )
+            return str(report or ""), False
+        except asyncio.TimeoutError:
+            return f"子代理执行超时（{timeout:.0f}s），已终止。", True
+        except asyncio.CancelledError:
+            raise  # 父任务被取消时，子代理随之取消
+        except Exception as exc:  # noqa: BLE001
+            return f"子代理执行失败：{type(exc).__name__}: {exc}", True

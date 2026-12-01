@@ -33,7 +33,7 @@
     taskSession: {},
     perSession: {},
     mem: { scope: 'all', notes: [], checkup: null, activePath: null },
-    market: { sources: [], catalog: [], installed: [] },
+    market: { sources: [], catalog: [], installed: [], kind: 'plugin' },
     approvalQueue: [],
     activeApproval: null,
     memoryDirty: false,
@@ -277,8 +277,17 @@
         if (w.path && w.path === s.workspace) { wid = w.id || w.path; break; }
       }
     }
+    if (!wid && !s.workspace) {
+      // 会话未记录 workspace：回退到默认工作区，否则历史会话会因输入框禁用而无法继续对话
+      var def = state.workspaces.filter(function (x) { return x.id === 'default'; })[0] || state.workspaces[0];
+      if (def) wid = def.id || def.path;
+    }
     state.currentWorkspaceId = wid;
     if ($('workspace-select')) $('workspace-select').value = wid || '';
+    // 回填该会话的剧本与技能，避免发送时把上下文覆盖成空
+    if ($('playbook-select')) $('playbook-select').value = s.playbook || '';
+    state.selectedSkills = Array.isArray(s.skills) ? s.skills.slice() : [];
+    renderSkills();
     if (state.view !== 'chat') setView('chat');
     syncModeUI();
     mountStream(sid);
@@ -300,23 +309,29 @@
     var sess = getSession(sid);
     if (sess.restored) { renderRightbar(); return; }
     sess.restored = true;
-    var ids = Array.isArray(taskIds) ? taskIds : [];
+    var ids = Array.isArray(taskIds) ? taskIds.slice() : [];
     if (!ids.length) { renderRightbar(); return; }
-    var tid = ids[ids.length - 1];
-    state.taskSession[tid] = sid;
-    api('/api/tasks/' + enc(tid)).then(function (t) {
-      if (!t) return;
-      sess.taskId = tid;
-      if (Array.isArray(t.plan) && t.plan.length) sess.plan = t.plan;
-      renderRightbar();
-      var terminal = (t.status === 'completed' || t.status === 'failed' || t.status === 'cancelled');
-      if (terminal) {
+    // 按任务顺序回放完整历史（用户提问 + 助手结论），最后一条未结束的开流续接；
+    // 旧实现只取末条 final，刷新后提问与多轮历史全丢。
+    Promise.all(ids.map(function (tid) {
+      return api('/api/tasks/' + enc(tid)).then(function (t) {
+        return { tid: tid, task: t || {} };
+      }).catch(function () { return null; });
+    })).then(function (rows) {
+      var valid = rows.filter(Boolean);
+      valid.forEach(function (row, i) {
+        var t = row.task;
+        state.taskSession[row.tid] = sid;
+        if (t.prompt) appendUser(sess, String(t.prompt));
         if (t.final) { appendAssistant(sid, t.final); sess.sawMessage = true; }
         if (t.error) appendError(sess, t.error);
-        renderSessions();
-      } else {
-        openStream(sid, tid, 0);
-      }
+        if (Array.isArray(t.plan) && t.plan.length) sess.plan = t.plan;
+        sess.taskId = row.tid;
+        var terminal = (t.status === 'completed' || t.status === 'failed' || t.status === 'cancelled');
+        if (!terminal && i === valid.length - 1) openStream(sid, row.tid, 0);
+      });
+      renderRightbar();
+      renderSessions();
     }).catch(function () { /* 容错：任务可能已删除 */ });
   }
 
@@ -448,6 +463,12 @@
     for (var i = 0; i < state.workspaces.length; i++) {
       var w = state.workspaces[i];
       if ((w.id || w.path) === id) return w;
+    }
+    // 会话记录的是历史路径 / 自定义路径，不在当前工作区列表里也要可用，
+    // 否则会因 input.disabled 导致历史会话无法继续对话。
+    if (id === '.' || id.indexOf('/') >= 0 || id.indexOf('\\') >= 0) {
+      var parts = id.split(/[\\/]/).filter(Boolean);
+      return { id: id, path: id, name: parts.length ? parts[parts.length - 1] : id };
     }
     return null;
   }
@@ -812,9 +833,9 @@
       case 'cost': onCost(sess, d, isCurrent); break;
       case 'memory': onMemory(sess, d); break;
       case 'paused': onPaused(sess, st, d, mapped); break;
-      case 'cancelled': onTerminal(sess, st, 'cancelled'); break;
-      case 'task_done': onTaskDone(sess, st, d, mapped); break;
-      case 'error': onTaskError(sess, st, d); break;
+      case 'cancelled': dismissApprovals(); onTerminal(sess, st, 'cancelled'); break;
+      case 'task_done': dismissApprovals(); onTaskDone(sess, st, d, mapped); break;
+      case 'error': dismissApprovals(); onTaskError(sess, st, d); break;
       case 'heartbeat': break;
       default: break;
     }
@@ -1037,6 +1058,16 @@
     ids.forEach(function (id) { var b = $(id); if (b) b.disabled = false; });
     if (modal) modal.hidden = false;
     if (backdrop) backdrop.hidden = false;
+  }
+
+  function dismissApprovals() {
+    // 任务结束 / 取消后，未处理的审批已失效：清空队列并关闭浮层，避免永久卡死
+    state.approvalQueue = [];
+    state.activeApproval = null;
+    var modal = $('approval-modal'), backdrop = $('approval-backdrop');
+    if (modal) modal.hidden = true;
+    if (backdrop) backdrop.hidden = true;
+    if ($('ap-queue')) $('ap-queue').textContent = '';
   }
 
   function resolveApproval(status, remember) {
@@ -1581,22 +1612,39 @@
     var box = $('catalog-grid');
     if (!box) return;
     var q = ((($('catalog-search') || {}).value) || '').trim().toLowerCase();
-    var items = (state.market.catalog || []).filter(function (it) {
+    var kind = state.market.kind || 'plugin';
+    var all = state.market.catalog || [];
+    var pluginCount = all.filter(function (x) { return (x.kind || 'plugin') === 'plugin'; }).length;
+    var playbookCount = all.filter(function (x) { return x.kind === 'playbook'; }).length;
+    if ($('branch-plugin-count')) $('branch-plugin-count').textContent = String(pluginCount);
+    if ($('branch-playbook-count')) $('branch-playbook-count').textContent = String(playbookCount);
+    if ($('installed-title')) $('installed-title').textContent = kind === 'playbook' ? '已添加剧本' : '已安装插件';
+    var items = all.filter(function (it) {
+      if ((it.kind || 'plugin') !== kind) return false;
       if (!q) return true;
       return ((it.name || '') + ' ' + (it.description || '')).toLowerCase().indexOf(q) >= 0;
     });
     if ($('catalog-count')) $('catalog-count').textContent = String(items.length);
     box.replaceChildren();
-    if (!items.length) { box.appendChild(D.el('div', 'empty-mini', '目录为空')); return; }
+    if (!items.length) {
+      var total = kind === 'playbook' ? playbookCount : pluginCount;
+      var emptyText = total ? '没有匹配的条目' : (kind === 'playbook' ? '市场源里还没有剧本' : '市场源里还没有插件');
+      box.appendChild(D.el('div', 'empty-mini', emptyText));
+      return;
+    }
     items.forEach(function (it) {
+      var isPb = (it.kind || 'plugin') === 'playbook';
       var card = D.el('div', 'catalog-card');
       var top = D.el('div', 'cc-top');
       var ico = D.el('div', 'cc-ico');
-      ico.innerHTML = D.icons.puzzle;
+      ico.innerHTML = isPb ? (D.icons.book || D.icons.puzzle) : D.icons.puzzle;
       top.appendChild(ico);
       var info = D.el('div', '');
-      info.appendChild(D.el('div', 'cc-name', it.name || it.id || '未命名'));
-      if (it.version) info.appendChild(D.el('div', 'cc-ver', 'v' + it.version));
+      var nameRow = D.el('div', 'cc-name');
+      nameRow.appendChild(document.createTextNode(it.name || it.id || '未命名'));
+      nameRow.appendChild(D.el('span', 'kind-badge' + (isPb ? ' pb' : ''), isPb ? '剧本' : '插件'));
+      info.appendChild(nameRow);
+      if (it.version && !isPb) info.appendChild(D.el('div', 'cc-ver', 'v' + it.version));
       top.appendChild(info);
       card.appendChild(top);
       card.appendChild(D.el('div', 'cc-desc', it.description || '（无描述）'));
@@ -1605,12 +1653,19 @@
       if (it.marketplace) meta.push('来自：' + it.marketplace);
       if (meta.length) card.appendChild(D.el('div', 'cc-meta', meta.join(' · ')));
       var foot = D.el('div', 'cc-foot');
-      foot.appendChild(D.el('span', 'muted', it.installed ? '已安装' : ''));
-      var btn = D.el('button', 'btn-primary', it.installed ? '已安装' : '安装');
-      btn.type = 'button';
-      if (it.installed) btn.disabled = true;
-      else btn.addEventListener('click', function () { installPlugin(it, btn); });
-      foot.appendChild(btn);
+      foot.appendChild(D.el('span', 'muted', it.installed ? (isPb ? '已添加' : '已安装') : ''));
+      if (it.installed && isPb) {
+        var rm = D.el('button', 'btn-danger-ghost', '移除');
+        rm.type = 'button';
+        rm.addEventListener('click', function () { removePlaybook(it, rm); });
+        foot.appendChild(rm);
+      } else {
+        var btn = D.el('button', 'btn-primary', it.installed ? '已安装' : (isPb ? '添加到剧本库' : '安装'));
+        btn.type = 'button';
+        if (it.installed) btn.disabled = true;
+        else btn.addEventListener('click', function () { installPlugin(it, btn); });
+        foot.appendChild(btn);
+      }
       card.appendChild(foot);
       box.appendChild(card);
     });
@@ -1619,6 +1674,7 @@
   function renderInstalled() {
     var box = $('installed-list');
     if (!box) return;
+    if ((state.market.kind || 'plugin') === 'playbook') { renderInstalledPlaybooks(box); return; }
     var arr = state.market.installed || [];
     if ($('installed-count')) $('installed-count').textContent = String(arr.length);
     box.replaceChildren();
@@ -1648,16 +1704,63 @@
     });
   }
 
+  function renderInstalledPlaybooks(box) {
+    // 剧本分支的「已添加」列表：从目录里 installed=true 的剧本派生（无独立插件记录）
+    var pbs = (state.market.catalog || []).filter(function (x) {
+      return x.kind === 'playbook' && x.installed;
+    });
+    if ($('installed-count')) $('installed-count').textContent = String(pbs.length);
+    box.replaceChildren();
+    if (!pbs.length) { box.appendChild(D.el('div', 'empty-mini', '尚未添加剧本')); return; }
+    pbs.forEach(function (p) {
+      var item = D.el('div', 'inst-item');
+      var top = D.el('div', 'inst-top');
+      top.appendChild(D.el('span', 'inst-name', p.name || p.id || '未命名'));
+      item.appendChild(top);
+      if (p.description) item.appendChild(D.el('div', 'cc-desc', p.description));
+      var actions = D.el('div', 'inst-actions');
+      actions.appendChild(D.el('span', 'muted', '已加入剧本库'));
+      actions.appendChild(D.el('span', 'row-gap'));
+      var rm = D.el('button', 'btn-danger-ghost', '移除');
+      rm.type = 'button';
+      rm.addEventListener('click', function () { removePlaybook(p, rm); });
+      actions.appendChild(rm);
+      item.appendChild(actions);
+      box.appendChild(item);
+    });
+  }
+
   function installPlugin(it, btn) {
-    if (btn) { btn.disabled = true; btn.textContent = '安装中…'; }
-    var payload = { id: it.id, name: it.name, source: it.source, root: it.root, marketplace: it.marketplace };
+    var isPb = (it.kind || 'plugin') === 'playbook';
+    var idle = isPb ? '添加到剧本库' : '安装';
+    if (btn) { btn.disabled = true; btn.textContent = isPb ? '添加中…' : '安装中…'; }
+    var payload = { id: it.id, kind: it.kind || 'plugin', name: it.name, source: it.source, root: it.root, marketplace: it.marketplace };
     api('/api/marketplace/install', { method: 'POST', body: JSON.stringify(payload) }).then(function (r) {
-      if (r && r.ok === false) throw new Error(r.error || '安装失败');
-      D.toast('已安装 ' + (it.name || it.id), 'success');
+      if (r && r.ok === false) throw new Error(r.error || (isPb ? '添加失败' : '安装失败'));
+      D.toast((isPb ? '已添加剧本 ' : '已安装 ') + (it.name || it.id), 'success');
       loadMarket();
+      if (isPb && window.Brigade && typeof window.Brigade.refreshPlaybookSelect === 'function') {
+        window.Brigade.refreshPlaybookSelect();
+      }
     }).catch(function (e) {
-      D.toast('安装失败：' + e.message, 'error');
-      if (btn) { btn.disabled = false; btn.textContent = '安装'; }
+      D.toast((isPb ? '添加失败：' : '安装失败：') + e.message, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = idle; }
+    });
+  }
+
+  function removePlaybook(it, btn) {
+    askConfirm('移除剧本', '确定从剧本库移除「' + (it.name || it.id) + '」？', function () {
+      if (btn) btn.disabled = true;
+      api('/api/plugins/' + enc('playbook:' + it.name), { method: 'DELETE' }).then(function () {
+        D.toast('已移除', 'success');
+        loadMarket();
+        if (window.Brigade && typeof window.Brigade.refreshPlaybookSelect === 'function') {
+          window.Brigade.refreshPlaybookSelect();
+        }
+      }).catch(function (e) {
+        D.toast('移除失败：' + e.message, 'error');
+        if (btn) btn.disabled = false;
+      });
     });
   }
 
@@ -1766,6 +1869,8 @@
 
     on('btn-send', 'click', sendMessage);
     on('input', 'keydown', function (e) {
+      // 中文输入法选词时的回车不应触发发送（isComposing / keyCode 229）
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
     });
     on('btn-cancel-task', 'click', cancelCurrent);
@@ -1812,12 +1917,35 @@
     // 市场页
     on('btn-market-refresh', 'click', loadMarket);
     on('catalog-search', 'input', renderCatalog);
+    var kf = $('market-kind-filter');
+    if (kf) {
+      kf.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('[data-kind]') : null;
+        if (!btn) return;
+        state.market.kind = btn.getAttribute('data-kind') || 'plugin';
+        Array.prototype.forEach.call(kf.querySelectorAll('[data-kind]'), function (b) {
+          if (b === btn) b.classList.add('active'); else b.classList.remove('active');
+        });
+        renderCatalog();
+        renderInstalled();
+      });
+    }
     on('btn-add-source', 'click', addSource);
 
     // 全局 Esc
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
-      if ($('approval-modal') && !$('approval-modal').hidden) return;
+      if ($('approval-modal') && !$('approval-modal').hidden) {
+        // Esc 视为「拒绝本次」并关闭浮层，保证任何情况下都能退出
+        var cur = state.activeApproval;
+        dismissApprovals();
+        if (cur) {
+          api('/api/approvals/' + enc(cur.id), {
+            method: 'POST', body: JSON.stringify({ status: 'denied', remember: false })
+          }).catch(function () { /* 审批已失效时静默 */ });
+        }
+        return;
+      }
       if ($('confirm-modal') && !$('confirm-modal').hidden) { closeConfirm(); return; }
       if ($('settings-drawer') && !$('settings-drawer').hidden) { closeDrawer(); return; }
       closeMobileSidebar();

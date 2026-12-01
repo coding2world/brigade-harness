@@ -23,7 +23,7 @@ KIND_TITLES: dict[str, str] = {
 }
 
 IGNORED_DIRS: frozenset[str] = frozenset({".git", "node_modules", "__pycache__"})
-HIDDEN_ALLOW: frozenset[str] = frozenset({".claude-plugin", ".dsh"})
+HIDDEN_ALLOW: frozenset[str] = frozenset({".claude-plugin", ".dsh", ".mcp.json"})
 ROOT_TOKEN: str = "${CLAUDE_PLUGIN_ROOT}"
 ROOT_TOKEN_BARE: str = "$CLAUDE_PLUGIN_ROOT"
 
@@ -65,12 +65,20 @@ def make_capability(
 
 
 def is_ignored(rel: Path) -> bool:
-    """相对路径是否应忽略：缓存目录与隐藏目录（.claude-plugin / .dsh 例外）。"""
-    for part in rel.parts[:-1]:
+    """相对路径是否应忽略：缓存目录、隐藏目录与隐藏文件（.claude-plugin / .dsh / .mcp.json 例外）。
+
+    注意最后一段也要判断：剧本备份 ``.foo.bak.20260101.md`` 这种隐藏**文件**
+    若只查父目录，会被当成一个新剧本扫进资产列表。
+    """
+    parts = rel.parts
+    for part in parts[:-1]:
         if part in IGNORED_DIRS:
             return True
         if part.startswith(".") and part not in HIDDEN_ALLOW:
             return True
+    name = parts[-1] if parts else ""
+    if name.startswith(".") and name not in HIDDEN_ALLOW:
+        return True
     return False
 
 

@@ -36,8 +36,83 @@ ALLOWED_COMMANDS = frozenset(
     }
 )
 
-# 原始命令串中禁止出现的字符；这些字符在 shell 下具备拼接/注入语义
-FORBIDDEN_CHARS = frozenset({";", "|", "&", ">", "<", "$", "`", "~"})
+# 原始命令串中禁止出现的字符；这些字符在 shell 下具备拼接/注入语义。
+# 换行/回车/NUL 可把单个参数悄悄拆成多条语句，必须一并拒绝。
+FORBIDDEN_CHARS = frozenset({";", "|", "&", ">", "<", "$", "`", "~", "\n", "\r", "\x00"})
+
+# 各命令禁止的「内联代码执行 / 逃逸」类参数（argv 级精确匹配）。
+# 只校验首命令远不足以阻止 `python3 -c '...'`、`node -e '...'`、`git -c alias.x='!id'`
+# 这类一句式任意代码执行，故按命令逐项封堵。
+FORBIDDEN_FLAGS: dict[str, frozenset[str]] = {
+    "python": frozenset({"-c", "-m", "-", "--command"}),
+    "python3": frozenset({"-c", "-m", "-", "--command"}),
+    "node": frozenset({"-e", "--eval", "-p", "--print"}),
+    "npm": frozenset({"exec", "x", "run", "run-script", "explore"}),
+    "pnpm": frozenset({"exec", "dlx", "run"}),
+    "yarn": frozenset({"exec", "dlx", "run"}),
+    "go": frozenset({"run", "generate"}),
+    "cargo": frozenset({"run", "script", "install"}),
+    "make": frozenset({"-f", "--file", "--makefile", "--eval", "-E"}),
+    "find": frozenset({
+        "-exec", "-execdir", "-ok", "-okdir", "-delete",
+        "-fprint", "-fprint0", "-fprintf", "-fls",
+    }),
+    "git": frozenset({
+        "-c", "--exec-path", "--upload-pack", "--receive-pack",
+        "--config", "--git-dir", "--work-tree", "--namespace",
+    }),
+    "rg": frozenset({"--pre", "--hostname-bin", "--search-zip"}),
+    "sed": frozenset({"-i", "--in-place", "-f", "--file", "-e", "--expression"}),
+    "tail": frozenset({"--pid"}),
+}
+
+# git 只放行只读子命令；`git config`、`git checkout` 等可改仓库状态或写配置的入口不在其内。
+GIT_READONLY = frozenset({
+    "status", "log", "diff", "show", "branch", "rev-parse",
+    "ls-files", "blame", "describe", "tag", "remote", "whatchanged",
+})
+
+# ---------------------------------------------------------------- 解释器执行闸门
+# `python3 x.py` / `pytest` / `node x.js` / `go run` 这类「以脚本为参数」的执行，
+# 语义上等价于「在本机跑任意代码」。白名单拦住内联形式（-c/-e）之后仍然留着这条路，
+# 所以单独设一个总开关，默认关闭（FR-09 / 安全底线第 5 条）。
+INTERPRETER_COMMANDS = frozenset({
+    "python", "python3", "pytest", "node", "npm", "pnpm", "yarn",
+    "go", "cargo", "make", "deno", "bun", "ruby", "perl", "php",
+    "sh", "bash", "zsh",
+})
+
+# 闸门关闭时仍然放行的「探测式」调用：只读版本/帮助信息，不执行任何脚本。
+PROBE_ARGS = frozenset({"--version", "-V", "-v", "--help", "-h", "help", "version"})
+
+INTERPRETER_CLOSED_HINT = (
+    "拒绝：解释器执行已关闭（execution.allow_interpreters = false）。"
+    "`python3 x.py` / `pytest` / `node x.js` / `go run` 这类「以脚本为参数」的执行，"
+    "等价于在本机运行任意代码。"
+    "开启方式：设置 → 执行与安全 → 允许解释器执行（或启动前设 HARNESS_ALLOW_INTERPRETERS=1），"
+    "开启后每次调用仍需人工审批。"
+    "只读命令（ls / cat / grep / find / git status 等）不受影响。"
+)
+
+
+def interpreter_enabled(options: dict[str, Any] | None) -> bool:
+    """解释器执行是否放行；与设置页、启动横幅共用 ``core.config`` 的同一判断。"""
+    from core import config
+
+    return config.allow_interpreters(options)
+
+
+def _is_probe(parts: list[str]) -> bool:
+    """只有全部参数都是 --version / --help 这类探测参数时才放行（不执行脚本）。
+
+    裸解释器（``python3`` 无参数）等于交互式 REPL，同样不放行。
+    """
+    args = parts[1:]
+    return bool(args) and all(tok in PROBE_ARGS for tok in args)
+
+
+# awk 程序体里出现下列标识即视为命令执行 / 环境读取，直接拒绝。
+AWK_DANGER = ("system", "getline", "ENVIRON", "fflush", "|")
 
 # 遍历目录时跳过的目录名（避免扫描依赖与运行时垃圾）
 SKIP_DIRS = frozenset(
@@ -312,6 +387,22 @@ def _kill_group(proc: asyncio.subprocess.Process) -> None:
         pass
 
 
+async def _read_capped(stream: Any, cap: int) -> bytes:
+    """读到 EOF，但内存里只保留前 ``cap`` 字节；超出部分读掉即丢。
+
+    直接 ``communicate()`` 会把子进程全部输出读进内存，一条
+    ``python3 -c 'while 1: print(1)'`` 就能在 60s 内耗尽内存。这里改成有界读。
+    """
+    head = bytearray()
+    while True:
+        chunk = await stream.read(8192)
+        if not chunk:
+            break
+        if len(head) < cap:
+            head.extend(chunk[: cap - len(head)])
+    return bytes(head)
+
+
 async def _exec(argv: list[str], cwd: Path, base: Path) -> str:
     """以 shell=False 执行参数化命令；env 裁剪为 PATH/HOME/LANG/TERM。"""
     env = {
@@ -332,8 +423,16 @@ async def _exec(argv: list[str], cwd: Path, base: Path) -> str:
     except (FileNotFoundError, PermissionError, OSError) as exc:
         raise ToolError(f"命令启动失败: {exc}") from exc
 
+    cap = MAX_OUTPUT * 4  # UTF-8 多字节余量
     try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=COMMAND_TIMEOUT)
+        stdout, stderr, _code = await asyncio.wait_for(
+            asyncio.gather(
+                _read_capped(proc.stdout, cap),
+                _read_capped(proc.stderr, cap),
+                proc.wait(),
+            ),
+            timeout=COMMAND_TIMEOUT,
+        )
     except asyncio.TimeoutError as exc:
         _kill_group(proc)
         try:
@@ -342,14 +441,14 @@ async def _exec(argv: list[str], cwd: Path, base: Path) -> str:
             pass
         raise ToolError(f"命令执行超时（{COMMAND_TIMEOUT} 秒），已强制终止") from exc
 
-    output = (stdout or b"").decode("utf-8", errors="replace")
-    output += (stderr or b"").decode("utf-8", errors="replace")
+    output = stdout.decode("utf-8", errors="replace")
+    output += stderr.decode("utf-8", errors="replace")
     if proc.returncode:
         output += f"\n[退出码 {proc.returncode}]"
     return util.truncate(output.strip() or "(无输出)", MAX_OUTPUT)
 
 
-async def _run_command(args: dict[str, Any], root: Path) -> str:
+async def _run_command(args: dict[str, Any], root: Path, options: dict[str, Any] | None = None) -> str:
     """白名单命令执行：字符串层面拒绝元字符，再 shlex.split 成 argv。"""
     raw = str(args.get("command") or "").strip()
     if not raw:
@@ -368,6 +467,35 @@ async def _run_command(args: dict[str, Any], root: Path) -> str:
     if executable not in ALLOWED_COMMANDS:
         allowed = ", ".join(sorted(ALLOWED_COMMANDS))
         raise ToolError(f"拒绝：命令 '{executable}' 不在白名单。允许: {allowed}")
+
+    # argv 级：拦截内联代码执行与逃逸参数（--flag=value 取等号左侧匹配）。
+    # 只校验首命令拦不住 `python3 -c '...'` / `node -e '...'` / `git -c alias.x='!id'`。
+    banned = FORBIDDEN_FLAGS.get(executable, frozenset())
+    for token in parts[1:]:
+        if token in banned or token.split("=", 1)[0] in banned:
+            raise ToolError(f"拒绝：'{executable}' 不允许参数 {token.split('=', 1)[0]}")
+
+    # 解释器执行总开关：默认关闭时，拒绝一切「以脚本为参数」的形式（FR-09）。
+    # 放在内联参数检查之后 —— `python3 -c` 已经有更精确的拒绝理由。
+    if executable in INTERPRETER_COMMANDS and not _is_probe(parts):
+        if not interpreter_enabled(options):
+            raise ToolError(INTERPRETER_CLOSED_HINT)
+
+    # git 只放行只读子命令（git config / checkout 等可改配置或工作区，一律拒绝）
+    if executable == "git":
+        sub = next((tok for tok in parts[1:] if not tok.startswith("-")), "")
+        if sub not in GIT_READONLY:
+            raise ToolError(
+                f"拒绝：git 子命令 '{sub or '(空)'}' 不在只读白名单。"
+                f"允许: {', '.join(sorted(GIT_READONLY))}"
+            )
+
+    # awk 程序体禁止命令执行 / 环境读取（system()/getline/ENVIRON 等）
+    if executable in ("awk", "gawk", "mawk"):
+        program = next((tok for tok in parts[1:] if not tok.startswith("-")), "")
+        hit = next((word for word in AWK_DANGER if word in program), "")
+        if hit:
+            raise ToolError(f"拒绝：awk 程序含命令执行/环境访问关键字 '{hit}'")
 
     base = root.resolve()
     cwd = _safe_path(args.get("cwd") or ".", root)
@@ -409,8 +537,17 @@ async def _git_status(args: dict[str, Any], root: Path) -> str:
     return await _exec(["git", "status", "--short"], path, root.resolve())
 
 
-async def run_builtin(name: str, args: dict[str, Any], root: Path) -> str:
-    """分发内置工具；未知名字抛 ToolError（转为 is_error=True）。"""
+async def run_builtin(
+    name: str,
+    args: dict[str, Any],
+    root: Path,
+    options: dict[str, Any] | None = None,
+) -> str:
+    """分发内置工具；未知名字抛 ToolError（转为 is_error=True）。
+
+    ``options`` 是 ``config["execution"]`` 段，供解释器闸门等策略判断使用；
+    不传时按默认（最严格）处理，便于测试与旧调用点保持不变。
+    """
     short = name.removeprefix("builtin__")
     if short == "list_files":
         path = _safe_path(args.get("path") or ".", root)
@@ -427,7 +564,7 @@ async def run_builtin(name: str, args: dict[str, Any], root: Path) -> str:
         start = _safe_path(args.get("path") or ".", root)
         return _search_files(start, str(args.get("pattern") or ""), str(args.get("glob") or ""), root.resolve())
     if short == "run_command":
-        return await _run_command(args, root)
+        return await _run_command(args, root, options)
     if short == "git_status":
         return await _git_status(args, root)
     raise ToolError(f"未知内置工具: {name}")
