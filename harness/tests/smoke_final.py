@@ -112,7 +112,9 @@ def main() -> None:
     inj, meta = mem.inject_detail("", "测试任务")
     assert "工程原则" in inj and "规则一" in inj, inj[:200]
     assert "测试任务" in meta["relevant"], meta
-    print("[2c] 记忆笔记 / 体检 / 注入 OK（索引剔除、task 标题、frontmatter 检查、相关反思优先）")
+    assert any(p.startswith("brain/reflections/") for p in meta["paths"]), meta
+    assert "brain/reflections/r1.md" in inj, inj[-300:]
+    print("[2c] 记忆笔记 / 体检 / 注入 OK（索引剔除、task 标题、frontmatter 检查、相关反思优先、带完整路径）")
 
     # 剧本里的 checkpoint 元步骤已收敛为说明，不再变成独立执行阶段
     inv_steps = ctx.capabilities.steps("investigation")

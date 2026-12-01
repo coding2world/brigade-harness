@@ -413,7 +413,7 @@ class Brain:
 
     def inject_detail(self, workspace: str = "", prompt: str = "") -> tuple[str, dict[str, Any]]:
         """同 inject，但额外返回本次选中的原则/反思标题（用于运行条「记忆 N 条」）。"""
-        meta: dict[str, Any] = {"principles": 0, "reflections": [], "relevant": []}
+        meta: dict[str, Any] = {"principles": 0, "reflections": [], "relevant": [], "paths": []}
         try:
             blocks: list[str] = []
 
@@ -439,6 +439,7 @@ class Brain:
                 files = [path for path, _ in ranked]
                 meta["reflections"] = []
                 meta["relevant"] = []
+                meta["paths"] = []
                 for path, score in ranked:
                     try:
                         note_meta, note_body = util.parse_frontmatter(path.read_text(encoding="utf-8"))
@@ -453,6 +454,7 @@ class Brain:
                     meta["reflections"].append(note_title)
                     if score > 0:
                         meta["relevant"].append(note_title)
+                        meta["paths"].append("brain/" + self._rel(path))
                 lines = ["## 反思教训（相关优先）"]
                 for file in files:
                     try:
@@ -460,7 +462,10 @@ class Brain:
                     except Exception:  # noqa: BLE001
                         continue
                     if lesson:
-                        lines.append(f"### {file.stem}\n{lesson}")
+                        lines.append(
+                            f"### {file.stem}\n"
+                            f"完整记录：`brain/{self._rel(file)}`\n{lesson}"
+                        )
                 if len(lines) > 1:
                     blocks.append("\n".join(lines))
 

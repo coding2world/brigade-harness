@@ -487,10 +487,20 @@ class AgentLoop(LoopRunner):
         if not isinstance(brain_ctx, str):
             brain_ctx = ""
         relevant = (mem_meta or {}).get("relevant") if isinstance(mem_meta, dict) else None
+        paths = (mem_meta or {}).get("paths") if isinstance(mem_meta, dict) else None
         if isinstance(relevant, list) and relevant:
+            path_list = [str(x) for x in (paths or []) if isinstance(x, str)]
+            # 记忆不是“知道就行”：给模型完整记录路径，要求先读再复用
+            brain_ctx += (
+                "\n\n## 记忆使用\n"
+                "本次命中与目标相关的历史反思。完整记录如下，先用 read_file 读取最相关的一条，"
+                "再判断能否复用；不要只凭摘要就说“以前查过”：\n"
+                + "".join(f"- `{p}`\n" for p in path_list[:5])
+            )
             self._emit(tid, "memory_used", {
                 "count": len(relevant),
                 "titles": [str(x) for x in relevant[:5]],
+                "paths": path_list[:5],
             })
         principles = self._safe_str(lambda: self.ctx.brain.principles(str(task.get("prompt") or "")))
         messages: list[dict[str, Any]] = [
