@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any, Callable
 
 from core import util
@@ -18,6 +19,22 @@ from .subagent import run_subagent
 
 # 后台任务强引用，防止 resume 派生的协程被 GC 提前回收
 _KEEP_ALIVE: set = set()
+
+
+def _parse_titles(text: str) -> list[str]:
+    """从模型回复里取第一段 JSON 字符串数组；失败返回 []。"""
+    raw = text or ""
+    start = raw.find("[")
+    end = raw.rfind("]")
+    if start < 0 or end <= start:
+        return []
+    try:
+        data = json.loads(raw[start : end + 1])
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(item).strip() for item in data if str(item).strip()]
 
 
 class AgentLoop(LoopRunner):
@@ -115,14 +132,16 @@ class AgentLoop(LoopRunner):
             return []
 
     @staticmethod
-    def _build_system(skill_ctx: str, brain_ctx: str, principles: str) -> str:
-        """组装 system 前缀，顺序固定：角色 → 技能 → 记忆 → 原则。"""
+    def _build_system(playbook_ctx: str, skill_ctx: str, brain_ctx: str, principles: str) -> str:
+        """组装 system 前缀，顺序固定：角色 → 剧本 → 技能 → 记忆 → 原则。"""
         blocks = [
             "你是 Brigade Harness 的自主 Agent。围绕目标自主使用工具推进，"
             "可逆操作自行完成，不可逆或高风险操作才请求确认；结论要可验证、简洁。"
             "工具调用只能通过标准 tool_calls 返回，严禁在正文里写 <|DSML|>、<｜｜DSML｜｜、"
             "<tool_call> 等伪标记；无需调用工具时直接用纯文本回答。",
         ]
+        if playbook_ctx:
+            blocks.append("## 剧本上下文\n" + playbook_ctx)
         if skill_ctx:
             blocks.append("## 技能上下文\n" + skill_ctx)
         if brain_ctx:
@@ -130,6 +149,40 @@ class AgentLoop(LoopRunner):
         if principles:
             blocks.append(principles)
         return "\n\n".join(blocks)
+
+    async def _tailored_titles(self, playbook: str, prompt: str, base: list[str]) -> list[str]:
+        """用一次轻量 LLM 调用，把剧本步骤改写成贴合用户目标的阶段标题。
+
+        失败/超时/数量对不上就回退原始步骤，绝不阻塞任务。
+        """
+        if not base:
+            return base
+        try:
+            lines = "\n".join(f"{i + 1}. {title}" for i, title in enumerate(base))
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "你是任务规划器。保留给定剧本的步骤顺序和数量，把用户目标写进每个阶段标题；"
+                        "标题要具体、可执行、中文、不超过 40 字，不要照抄原句，不要解释。"
+                        '只输出一个 JSON 数组，例如 ["...", "..."]。'
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"用户目标：{prompt[:500]}\n\n剧本步骤：\n{lines}\n\n"
+                        f"输出 {len(base)} 个标题的 JSON 数组："
+                    ),
+                },
+            ]
+            resp = await asyncio.wait_for(self.ctx.llm.chat(messages), timeout=20)
+            titles = _parse_titles(_common.content_of(resp))
+            if len(titles) == len(base):
+                return [title[:80] for title in titles]
+        except Exception:  # noqa: BLE001  规划失败用原步骤
+            pass
+        return base
 
     def _sync_plan(self, task: dict[str, Any], task_id: str, plan: list[dict[str, Any]]) -> None:
         """把内存 Plan 同步到 Task 与 sessions.set_plan。"""
@@ -325,26 +378,42 @@ class AgentLoop(LoopRunner):
                 "playbook": playbook or None,
                 "skills": skills,
                 "auto": True,
+                "auto_playbook": auto_pb,
+                "auto_skills": auto_sk,
                 "source": routed.get("source") or "fallback",
             })
         task["playbook"] = playbook or None
         task["skills"] = skills
         self._save(task)
 
+        playbook_ctx = self._safe_str(
+            lambda: self.ctx.capabilities.render([playbook])
+        ) if playbook else ""
         skill_ctx = self._safe_str(lambda: self.ctx.capabilities.render(list(skills)))
         brain_ctx = self._safe_str(
             lambda: self.ctx.brain.inject(str(task.get("workspace") or ""), str(task.get("prompt") or ""))
         )
         principles = self._safe_str(lambda: self.ctx.brain.principles(str(task.get("prompt") or "")))
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self._build_system(skill_ctx, brain_ctx, principles)},
+            {"role": "system", "content": self._build_system(playbook_ctx, skill_ctx, brain_ctx, principles)},
             {"role": "user", "content": str(task.get("prompt") or "")},
         ]
 
         # 5) Plan：steps(playbook) 或单步 prompt；set_plan + emit plan
+        prompt_text = str(task.get("prompt") or "")
         step_titles = self._safe_titles(lambda: self.ctx.capabilities.steps(str(playbook))) if playbook else []
+        if step_titles and playbook and not resume:
+            # 把「剧本框架」和「用户这次的目标」融合成可读的阶段标题，
+            # 而不是把剧本步骤原样抄进 TodoList
+            step_titles = await self._tailored_titles(playbook, prompt_text, step_titles)
+        if resume and isinstance(task.get("plan"), list) and len(task["plan"]) == len(step_titles):
+            # 续跑沿用上次已经展示过的标题，避免计划面板文字跳变
+            step_titles = [
+                str(step.get("title") or base)
+                for step, base in zip(task["plan"], step_titles)
+            ]
         if not step_titles:
-            step_titles = [str(task.get("prompt") or "执行任务")]
+            step_titles = [prompt_text or "执行任务"]
         plan: list[dict[str, Any]] = [
             {"index": i + 1, "title": str(t), "status": "pending", "output": ""}
             for i, t in enumerate(step_titles)
@@ -422,7 +491,11 @@ class AgentLoop(LoopRunner):
             task["current_step"] = index
             self._save(task)
             if total > 1:
-                messages.append({"role": "user", "content": f"当前步骤 {index}/{total}：{title}。请完成该步骤。"})
+                goal_hint = prompt_text[:120]
+                messages.append({
+                    "role": "user",
+                    "content": f"当前步骤 {index}/{total}：{title}。请围绕用户目标「{goal_hint}」完成该步骤。",
+                })
 
             step_text = ""
             exhausted = False

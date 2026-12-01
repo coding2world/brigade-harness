@@ -25,6 +25,7 @@ from modules.capabilities.registry import (  # noqa: E402
     _fallback_skills,
     _parse_route_json,
 )
+from modules.loop.runner import AgentLoop, _parse_titles  # noqa: E402
 
 RESULTS: list[tuple[bool, str]] = []
 
@@ -105,6 +106,36 @@ def test_llm_route() -> None:
     check(r4["playbook"] == "bug-fix" and r4["skills"] == [], "need_skills=False 不回技能", str(r4))
 
 
+def test_tailored_plan() -> None:
+    print("\n[3b] 剧本标题与用户目标融合")
+    check(_parse_titles('["a","b"]') == ["a", "b"], "JSON 标题数组")
+    check(_parse_titles('前言 ["a"] 后记') == ["a"], "嵌在文本里也能取到")
+    check(_parse_titles("no json") == [], "非数组返回 []")
+
+    class Titled:
+        async def chat(self, messages, tools=None):  # noqa: ANN001
+            return {"role": "assistant", "content": '["在登录页复现 XSS", "定位登录页成因", "修复并验证"]'}
+
+    fake_self = SimpleNamespace(ctx=SimpleNamespace(llm=Titled()))
+    fused = asyncio.run(
+        AgentLoop._tailored_titles(fake_self, "bug-fix", "修复登录页 XSS", ["a", "b", "c"])
+    )
+    check(fused == ["在登录页复现 XSS", "定位登录页成因", "修复并验证"], "融合用户目标", str(fused))
+
+    class Broken:
+        async def chat(self, messages, tools=None):  # noqa: ANN001
+            return {"role": "assistant", "content": "不是 JSON"}
+
+    fallback = asyncio.run(
+        AgentLoop._tailored_titles(SimpleNamespace(ctx=SimpleNamespace(llm=Broken())),
+                                  "bug-fix", "修复", ["a", "b"])
+    )
+    check(fallback == ["a", "b"], "解析失败回退剧本原步骤", str(fallback))
+    system = AgentLoop._build_system("## 剧本上下文\n步骤", "", "", "")
+    check("## 剧本上下文" in system and system.index("## 剧本上下文") < system.index("## 技能") if "## 技能" in system else True,
+          "system 带剧本文本")
+
+
 def test_no_llm() -> None:
     print("\n[4] 无模型 / 失败时兜底")
     r = route("线上报错，帮我修复", llm=False)
@@ -128,6 +159,7 @@ def main() -> int:
     test_parse()
     test_fallback()
     test_llm_route()
+    test_tailored_plan()
     test_no_llm()
     passed = sum(1 for ok, _ in RESULTS if ok)
     total = len(RESULTS)

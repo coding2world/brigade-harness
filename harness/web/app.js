@@ -497,10 +497,17 @@
     sess.route = d || {};
     if (!isCurrent) return;
     var bits = [];
-    if (d && d.playbook) bits.push('剧本 ' + d.playbook);
-    if (d && Array.isArray(d.skills) && d.skills.length) bits.push(d.skills.length + ' 个技能');
+    if (d && d.playbook) {
+      bits.push((d.auto_playbook ? '自动剧本 ' : '剧本 ') + d.playbook);
+    }
+    if (d && Array.isArray(d.skills) && d.skills.length) {
+      bits.push(d.auto_skills ? (d.skills.length + ' 个自动技能') : (d.skills.length + ' 个技能'));
+    }
     if ($('run-route')) {
-      $('run-route').textContent = bits.length ? ('自动：' + bits.join(' · ')) : '自动：未匹配';
+      var autoUsed = !!(d && (d.auto_playbook || d.auto_skills));
+      $('run-route').textContent = bits.length
+        ? bits.join(' · ')
+        : (autoUsed ? '自动：未匹配' : '');
     }
   }
 
