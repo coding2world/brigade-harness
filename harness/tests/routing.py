@@ -25,7 +25,7 @@ from modules.capabilities.registry import (  # noqa: E402
     _fallback_skills,
     _parse_route_json,
 )
-from modules.loop.runner import AgentLoop, _parse_titles  # noqa: E402
+from modules.loop.runner import AgentLoop, _assemble_final, _parse_titles  # noqa: E402
 
 RESULTS: list[tuple[bool, str]] = []
 
@@ -136,6 +136,26 @@ def test_tailored_plan() -> None:
           "system 带剧本文本")
 
 
+def test_final_and_refs() -> None:
+    print("\n[3c] 最终答复 / 剧本引用技能")
+    body = "**unslop** skill 与 `why` skill；Plan, route, write；`architect` 可选"
+    class Caps:
+        def by_name(self, kind, name):  # noqa: ANN001
+            return {"body": body}
+        def list(self, kind):  # noqa: ANN001
+            return [{"name": n} for n in ("unslop", "why", "architect", "plan")]
+    fake = SimpleNamespace(ctx=SimpleNamespace(capabilities=Caps()))
+    refs = AgentLoop._playbook_skills(fake, "investigation")
+    check("unslop" in refs and "why" in refs and "plan" not in refs,
+          "只注入显式引用的技能，不误吞 Plan", str(refs))
+    final = _assemble_final(["按 `playbooks/x.md` 第 1 步执行\n正文", "润色后的正文"], "对回复应用 unslop")
+    check(final == "润色后的正文", "末步是润色时直接用末步", final[:25])
+    final2 = _assemble_final(["按 `playbooks/x.md` 第 1 步执行\n正文A", "短结论"], "")
+    check(final2 == "正文A\n\n短结论", "过程话术被过滤后拼接", final2[:25])
+    final3 = _assemble_final(["开头", "x" * 300], "")
+    check(final3 == "x" * 300, "末步是长交付时只用末步")
+
+
 def test_no_llm() -> None:
     print("\n[4] 无模型 / 失败时兜底")
     r = route("线上报错，帮我修复", llm=False)
@@ -160,6 +180,7 @@ def main() -> int:
     test_fallback()
     test_llm_route()
     test_tailored_plan()
+    test_final_and_refs()
     test_no_llm()
     passed = sum(1 for ok, _ in RESULTS if ok)
     total = len(RESULTS)

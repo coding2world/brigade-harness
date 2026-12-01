@@ -22,6 +22,32 @@ from .subagent import run_subagent
 _KEEP_ALIVE: set = set()
 
 
+def _strip_process_meta(text: str) -> str:
+    """去掉步骤输出里的过程话术（“按 playbooks/… 第 N 步执行”、throughput checkpoint）。"""
+    lines = str(text or "").splitlines()
+    kept = [
+        line for line in lines
+        if not re.match(r"^\s*(按 .*playbooks/.*第 \d+ 步执行|throughput checkpoint\s*[:：])", line)
+    ]
+    return "\n".join(kept).strip()
+
+
+def _assemble_final(outputs: list[str], last_title: str = "") -> str:
+    """拼最终答复：过滤过程话术；末步是润色/改写，或本身是完整交付时只用它。"""
+    clean = [_strip_process_meta(o) for o in outputs if str(o or "").strip()]
+    clean = [o for o in clean if o]
+    if not clean:
+        return ""
+    if len(clean) == 1:
+        return clean[0]
+    last = clean[-1]
+    if re.search(r"unslop|rewrite|polish|润色|改写|重写", last_title or "", re.I):
+        return last
+    if len(last) >= 240:
+        return last
+    return "\n\n".join(clean)
+
+
 def _clean_title(text: Any, limit: int = 80) -> str:
     """计划标题：去 Markdown 标记、压空白、截断，避免把整段 prompt 塞进右栏。"""
     raw = str(text or "")
@@ -161,6 +187,32 @@ class AgentLoop(LoopRunner):
         if principles:
             blocks.append(principles)
         return "\n\n".join(blocks)
+
+    def _playbook_skills(self, playbook: str) -> list[str]:
+        """剧本正文里点名的技能名（按技能清单做整词匹配），最多取 4 个。"""
+        try:
+            cap = self.ctx.capabilities.by_name("playbook", playbook)
+            body = str((cap or {}).get("body") or "")
+            if not body:
+                return []
+            names = []
+            for item in self.ctx.capabilities.list("skill") or []:
+                name = str(item.get("name") or "")
+                if not name:
+                    continue
+                escaped = re.escape(name)
+                # 只认显式引用：**name** / `name` / "name skill"，
+                # 避免正文里普通的 Plan / Feature 等词误注入技能
+                patterns = (
+                    r"\*\*`?" + escaped + r"`?\*\*",
+                    r"`" + escaped + r"`",
+                    r"(?<![A-Za-z0-9_-])" + escaped + r"\s+skill",
+                )
+                if any(re.search(pattern, body, re.I) for pattern in patterns):
+                    names.append(name)
+            return names[:4]
+        except Exception:  # noqa: BLE001
+            return []
 
     async def _tailored_titles(self, playbook: str, prompt: str, base: list[str]) -> list[str]:
         """用一次轻量 LLM 调用，把剧本步骤改写成贴合用户目标的阶段标题。
@@ -398,6 +450,24 @@ class AgentLoop(LoopRunner):
         task["skills"] = skills
         self._save(task)
 
+        # 剧本正文里点名的技能（如 investigation 第 4 步的 unslop、why、architect）
+        # 自动并进本次技能上下文；否则模型只能看到「Apply the unslop skill」却拿不到它的说明。
+        if playbook and not explicit_none_skills:
+            referenced = self._playbook_skills(playbook)
+            added = [name for name in referenced if name not in skills]
+            if added:
+                skills.extend(added)
+                task["skills"] = skills
+                self._save(task)
+                self._emit(tid, "route", {
+                    "playbook": playbook or None,
+                    "skills": skills,
+                    "auto": False,
+                    "auto_playbook": auto_pb,
+                    "auto_skills": False,
+                    "source": "playbook",
+                })
+
         playbook_ctx = self._safe_str(
             lambda: self.ctx.capabilities.render([playbook])
         ) if playbook else ""
@@ -505,9 +575,16 @@ class AgentLoop(LoopRunner):
             self._save(task)
             if total > 1:
                 goal_hint = prompt_text[:120]
+                rewrite_hint = ""
+                if re.search(r"unslop|rewrite|polish|润色|改写|重写", title, re.I):
+                    rewrite_hint = "这是改写/润色步骤：只输出改写后的完整正文，不要输出修改说明、差异清单或客套。"
                 messages.append({
                     "role": "user",
-                    "content": f"当前步骤 {index}/{total}：{title}。请围绕用户目标「{goal_hint}」完成该步骤。",
+                    "content": (
+                        f"当前步骤 {index}/{total}：{title}。"
+                        f"请围绕用户目标「{goal_hint}」完成该步骤；"
+                        f"直接产出这一阶段的可交付结果，不要复述步骤指令或输出过程说明。{rewrite_hint}"
+                    ),
                 })
 
             step_text = ""
@@ -603,7 +680,7 @@ class AgentLoop(LoopRunner):
                 output = step_text or "(达到最大轮次，无文本输出)"
                 results.append({"step": index, "title": title, "output": output})
                 task["results"] = results
-                task["final"] = "\n\n".join(final_outputs + [output])
+                task["final"] = _assemble_final(final_outputs + [output], step_titles[-1] if step_titles else "")
                 task["status"] = "failed"
                 task["error"] = "达到最大轮次"
                 self._save(task)
@@ -636,7 +713,7 @@ class AgentLoop(LoopRunner):
         # 避免 cancelled 之后仍写 completed、补发 cost/task_done（会把终态覆盖回去）。
         if self.is_cancelled(tid):
             return
-        final = "\n\n".join(o for o in final_outputs if o)
+        final = _assemble_final(final_outputs, step_titles[-1] if step_titles else "")
         try:
             note = await self.ctx.brain.reflect(task, final)
         except Exception:  # noqa: BLE001
