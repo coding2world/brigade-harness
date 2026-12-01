@@ -1299,3 +1299,15 @@ body {
   .skills-dd { flex: 1 1 100%; }
   .skills-dd > .mini-btn { width: 100%; justify-content: space-between; }
 }
+
+/* 模式收进输入框底部，剧本/技能不占位（用 / 指定） */
+.composer-actions .mode-inline {
+  height: 28px; max-width: 150px; font-size: 11.5px; flex: 0 0 auto;
+}
+.composer-actions .send-hint {
+  flex: 1 1 auto; max-width: none; min-width: 0;
+}
+@media (max-width: 700px) {
+  .composer-actions .mode-inline { max-width: 116px; }
+  .composer-actions .send-hint { font-size: 10px; }
+}

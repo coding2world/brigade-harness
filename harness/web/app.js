@@ -1545,8 +1545,19 @@
     var text = String(raw || '');
     var playbook = null;
     var skills = [];
+    var noPlaybook = false;
+    var noSkills = false;
     var out = text.replace(/(^|[\s])[\/]([^\s]+)/g, function (all, lead, token) {
       var name = token;
+      var lower = name.toLowerCase();
+      if (lower === 'no-playbook' || lower === 'none-playbook' || name === '不用剧本' || name === '无剧本') {
+        noPlaybook = true;
+        return lead;
+      }
+      if (lower === 'no-skills' || lower === 'none-skills' || name === '不用技能' || name === '无技能') {
+        noSkills = true;
+        return lead;
+      }
       var explicitPb = name.indexOf('p:') === 0 ? name.slice(2) : '';
       var explicitSk = name.indexOf('s:') === 0 ? name.slice(2) : '';
       if (explicitPb) {
@@ -1568,12 +1579,21 @@
     return {
       text: out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim(),
       playbook: playbook,
-      skills: skills
+      skills: skills,
+      noPlaybook: noPlaybook,
+      noSkills: noSkills
     };
   }
 
   function slashCandidates(query) {
     var q = String(query || '').toLowerCase();
+    var extras = [
+      { kind: 'option', name: '不用剧本', token: '/no-playbook', desc: '本次不套剧本，让 Agent 自己规划', keywords: 'no-playbook 不用 无 剧本' },
+      { kind: 'option', name: '不用技能', token: '/no-skills', desc: '本次不注入任何技能', keywords: 'no-skills 不用 无 技能' }
+    ].filter(function (it) {
+      if (!q) return true;
+      return (it.name + ' ' + it.keywords).toLowerCase().indexOf(q) >= 0;
+    });
     function pick(list, kind, capacity) {
       var out = [];
       (list || []).forEach(function (item) {
@@ -1585,13 +1605,9 @@
       });
       return out;
     }
-    // 没输入时剧本/技能各给一半，避免「/」只看到剧本；有输入时合并后截断
-    if (!q) {
-      return pick(state.capabilities.playbooks, 'playbook', 8)
-        .concat(pick(state.capabilities.skills, 'skill', 8));
-    }
-    return pick(state.capabilities.playbooks, 'playbook', 8)
-      .concat(pick(state.capabilities.skills, 'skill', 8));
+    var rest = pick(state.capabilities.playbooks, 'playbook', q ? 8 : 6)
+      .concat(pick(state.capabilities.skills, 'skill', q ? 8 : 6));
+    return extras.concat(rest).slice(0, 16);
   }
 
   function renderSlashMenu() {
@@ -1605,7 +1621,8 @@
     slashState.items.forEach(function (it, i) {
       var row = D.el('button', 'slash-item' + (i === slashState.index ? ' active' : ''));
       row.type = 'button';
-      row.appendChild(D.el('span', 'slash-kind', it.kind === 'playbook' ? '剧本' : '技能'));
+      var kindLabel = it.kind === 'playbook' ? '剧本' : (it.kind === 'skill' ? '技能' : '选项');
+      row.appendChild(D.el('span', 'slash-kind', kindLabel));
       row.appendChild(D.el('span', 'slash-name', it.name));
       if (it.desc) row.appendChild(D.el('span', 'slash-desc', it.desc.slice(0, 60)));
       row.addEventListener('mousedown', function (e) {
@@ -1640,7 +1657,9 @@
     var before = value.slice(0, slashState.start);
     var after = value.slice(cursor);
     // 剧本用 /name（最自然），技能用 /s:name 避免与同名剧本冲突
-    var token = (item.kind === 'skill' ? '/s:' : '/') + item.name + ' ';
+    var token = item.kind === 'option'
+      ? (item.token + ' ')
+      : ((item.kind === 'skill' ? '/s:' : '/') + item.name + ' ');
     input.value = before + token + after.replace(/^\s+/, '');
     var pos = (before + token).length;
     try { input.setSelectionRange(pos, pos); } catch (e) { /* ignore */ }
@@ -1687,13 +1706,12 @@
       : createSession(ws, text.slice(0, 30)).then(function (s) { return s ? s.id : null; });
 
     ensure.then(function (realSid) {
-      var selectPb = (($('playbook-select') || {}).value || '');
-      var playbook = parsed.playbook || selectPb || null;
-      if (playbook === '__none__') playbook = '__none__'; // 显式「不用剧本」传给后端，跳过自动路由
+      // 剧本/技能只在 prompt 里用 / 指定；没指定就交给后端自动匹配
+      var playbook = parsed.noPlaybook ? '__none__' : (parsed.playbook || null);
       var skills;
-      if (parsed.skills.length) skills = parsed.skills.slice();
-      else if (state.skillsMode === 'manual') skills = state.selectedSkills.slice();
-      else if (state.skillsMode === 'none') skills = ['__none__'];
+      if (parsed.noSkills) skills = ['__none__'];
+      else if (parsed.skills.length) skills = parsed.skills.slice();
+      else if (Array.isArray(state.selectedSkills) && state.selectedSkills.length) skills = state.selectedSkills.slice();
       else skills = [];
       var body = {
         prompt: text,
