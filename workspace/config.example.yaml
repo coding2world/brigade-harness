@@ -1,0 +1,18 @@
+llm:
+  base_url: https://api.deepseek.com/v1
+  api_key: "sk-xxxxxxxxxxxxxxxx"  # 用环境变量 BRIGADE_API_KEY 注入，不要写死在文件里
+  model: deepseek-flash
+  temperature: 0.3
+  max_tokens: 4096
+server:
+  host: 127.0.0.1
+  port: 8765
+execution:
+  mode: auto
+  max_steps: 25
+paths:
+  skills: skills
+  playbooks: playbooks
+  mcp: mcp
+  brain: brain
+  projects: projects

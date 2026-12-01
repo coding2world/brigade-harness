@@ -1,0 +1,27 @@
+# Brain
+
+<!-- brigade-index-start -->
+- [[principles/boundary-discipline|boundary-discipline]]
+- [[principles/cost-aware-delegation|cost-aware-delegation]]
+- [[principles/encode-lessons-in-structure|encode-lessons-in-structure]]
+- [[principles/exhaust-the-design-space|exhaust-the-design-space]]
+- [[principles/experience-first|experience-first]]
+- [[principles/fix-root-causes|fix-root-causes]]
+- [[principles/foundational-thinking|foundational-thinking]]
+- [[principles/guard-the-context-window|guard-the-context-window]]
+- [[principles/make-operations-idempotent|make-operations-idempotent]]
+- [[principles/migrate-callers-then-delete-legacy-apis|migrate-callers-then-delete-legacy-apis]]
+- [[principles/never-block-on-the-human|never-block-on-the-human]]
+- [[principles/outcome-oriented-execution|outcome-oriented-execution]]
+- [[principles/prove-it-works|prove-it-works]]
+- [[principles/redesign-from-first-principles|redesign-from-first-principles]]
+- [[principles/serialize-shared-state-mutations|serialize-shared-state-mutations]]
+- [[principles/subtract-before-you-add|subtract-before-you-add]]
+- [[principles|principles]]
+- [[reflections/2026-11-30-1044-列出-workspace-playbooks-目录里有哪些剧本文件-并说明每个剧|2026-11-30-1044-列出-workspace-playbooks-目录里有哪些剧本文件-并说明每个剧]]
+- [[reflections/2026-11-30-1045-开始干活|2026-11-30-1045-开始干活]]
+- [[reflections/2026-11-30-1050-https---github-com-backnotprop-pstack-gi|2026-11-30-1050-https---github-com-backnotprop-pstack-gi]]
+- [[reflections/2026-12-01-0911-帮我修一个-bug-系统会反复出现状态不同步的问题-需要找根因并验证|2026-12-01-0911-帮我修一个-bug-系统会反复出现状态不同步的问题-需要找根因并验证]]
+- [[reflections/2026-12-01-0927-一句话说明这个工作台的用途|2026-12-01-0927-一句话说明这个工作台的用途]]
+- [[reflections/2026-12-01-0932-一句话说明这个工作台的用途|2026-12-01-0932-一句话说明这个工作台的用途]]
+<!-- brigade-index-end -->

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Brigade · AI 军团工作台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">B</div>
+        <div>
+          <div class="brand-name">Brigade</div>
+          <div class="brand-sub">AI 军团工作台</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="nav-item active" data-view="chat"><span class="nav-icon">◈</span><span class="nav-label">对话</span></button>
+        <button class="nav-item" data-view="tasks"><span class="nav-icon">▤</span><span class="nav-label">任务看板</span></button>
+        <button class="nav-item" data-view="memory"><span class="nav-icon">◐</span><span class="nav-label">记忆浏览</span></button>
+        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span><span class="nav-label">配置管理</span></button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="status-line"><span class="dot" id="statusDot"></span><span id="statusText">检查连接…</span></div>
+        <div class="status-line muted" id="modelLine">模型：—</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- 对话 -->
+      <section class="view active" id="view-chat">
+        <header class="topbar">
+          <div>
+            <h1>对话</h1>
+            <p class="subtitle">说一句话，自动匹配剧本并执行</p>
+          </div>
+          <button class="btn ghost" id="newChatBtn">新建对话</button>
+        </header>
+        <div class="chat-layout">
+          <div class="chat-main">
+            <div class="session-bar" id="sessionNav"></div>
+            <div class="messages" id="messages">
+              <div class="empty-state">
+                <div class="empty-icon">◈</div>
+                <h2>开始一个任务</h2>
+                <p>输入你想做的事。系统会匹配剧本、展开步骤、逐步执行。</p>
+                <div class="suggestions">
+                  <button class="suggestion" data-prompt="帮我调查一下这个仓库是怎么组织 skill 的">调查代码结构</button>
+                  <button class="suggestion" data-prompt="这里有个 bug，帮我复现并定位根因">修一个 bug</button>
+                </div>
+              </div>
+            </div>
+            <div class="composer">
+              <div class="composer-row">
+                <select id="playbookSelect" class="select"><option value="">自动匹配剧本</option></select>
+                <select id="worktreeSelect" class="select"><option value="">不隔离（直接工作）</option></select>
+              </div>
+              <div class="composer-row skill-picker">
+                <input id="skillSearch" class="skill-search" placeholder="搜索技能（回车添加，可多选）…" autocomplete="off">
+                <div id="selectedSkills" class="selected-skills"></div>
+              </div>
+              <datalist id="skillOptions"></datalist>
+              <div class="composer-row">
+                <textarea id="promptInput" rows="2" placeholder="描述你想做的事…"></textarea>
+                <button class="btn primary" id="sendBtn">发送</button>
+              </div>
+              <div class="hint">Enter 发送 · Shift+Enter 换行</div>
+            </div>
+          </div>
+          <aside class="timeline-panel">
+            <div class="panel-title">执行时间线</div>
+            <div class="timeline" id="timeline"><div class="muted small">任务开始后，这里显示每一步的状态。</div></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 任务看板 -->
+      <section class="view" id="view-tasks">
+        <header class="topbar">
+          <div>
+            <h1>任务看板</h1>
+            <p class="subtitle">所有任务及其 stage 进度</p>
+          </div>
+          <button class="btn ghost" id="refreshTasksBtn">刷新</button>
+        </header>
+        <div class="board" id="taskBoard"></div>
+      </section>
+
+      <!-- 记忆浏览 -->
+      <section class="view" id="view-memory">
+        <header class="topbar">
+          <div>
+            <h1>记忆浏览</h1>
+            <p class="subtitle">brain vault · 可直接编辑</p>
+          </div>
+          <button class="btn ghost" id="refreshNotesBtn">刷新</button>
+        </header>
+        <div class="memory-layout">
+          <div class="note-list">
+            <div class="note-actions">
+              <input id="noteSearch" placeholder="搜索笔记…">
+              <button class="btn ghost small" id="newNoteBtn">新建</button>
+            </div>
+            <div id="noteList"></div>
+          </div>
+          <div class="note-editor">
+            <div class="editor-head">
+              <span id="notePath">选择一篇笔记</span>
+              <div class="btn-row">
+                <button class="btn ghost small" id="delNoteBtn">删除</button>
+                <button class="btn primary small" id="saveNoteBtn">保存</button>
+              </div>
+            </div>
+            <textarea id="noteContent" placeholder="笔记内容…"></textarea>
+            <div class="backlinks-box"><div class="panel-title">出链</div><div id="backlinks"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 配置管理 -->
+      <section class="view" id="view-settings">
+        <header class="topbar">
+          <div>
+            <h1>配置管理</h1>
+            <p class="subtitle">LLM、执行模式、MCP、剧本与技能</p>
+          </div>
+        </header>
+        <div class="settings-grid">
+          <div class="card">
+            <h2>LLM 连接</h2>
+            <div class="form-row"><label>Base URL</label><input id="cfgBaseUrl" placeholder="https://api.openai.com/v1"></div>
+            <div class="form-row"><label>API Key</label><input id="cfgApiKey" type="password" placeholder="留空表示不修改"></div>
+            <div class="form-row"><label>模型</label><input id="cfgModel" placeholder="gpt-4o-mini"></div>
+            <div class="form-row"><label>温度</label><input id="cfgTemp" type="number" step="0.1" min="0" max="2"></div>
+            <div class="btn-row">
+              <button class="btn primary" id="saveCfgBtn">保存配置</button>
+              <button class="btn ghost" id="testLlmBtn">测试连接</button>
+              <button class="btn ghost" id="clearKeyBtn">清空 Key</button>
+            </div>
+            <div class="result" id="llmResult"></div>
+          </div>
+          <div class="card">
+            <h2>执行设置</h2>
+            <div class="form-row"><label>模式</label><select id="cfgMode"><option value="supervised">supervised · 每步暂停</option><option value="auto">auto · 全自动</option><option value="manual">manual · 手动启动</option></select></div>
+            <div class="form-row"><label>最大步骤</label><input id="cfgMaxSteps" type="number" min="1" max="100"></div>
+            <div class="form-row"><label>并发上限</label><input id="cfgConcurrency" type="number" min="1" max="10"></div>
+            <div class="form-row"><label>预算上限 $</label><input id="cfgBudget" type="number" min="0" step="0.1" placeholder="0 = 不限"></div>
+            <button class="btn primary" id="saveExecBtn">保存</button>
+            <div class="result" id="execResult"></div>
+          </div>
+          <div class="card wide">
+            <h2>MCP 服务器</h2>
+            <div id="mcpList" class="list"></div>
+            <div class="inline-form">
+              <input id="mcpName" placeholder="名称">
+              <select id="mcpTransport"><option value="stdio">stdio</option><option value="http">http</option></select>
+              <input id="mcpCommand" placeholder="命令 (stdio) 或 URL (http)">
+              <input id="mcpArgs" placeholder="参数，空格分隔">
+              <button class="btn primary" id="addMcpBtn">添加</button>
+            </div>
+            <button class="btn ghost small" id="discoverBtn">发现工具</button>
+            <div class="result" id="mcpResult"></div>
+          </div>
+          <div class="card wide">
+            <h2>剧本与技能</h2>
+            <div id="assetList" class="list"></div>
+            <details class="add-asset">
+              <summary>新增剧本 / 技能</summary>
+              <div class="inline-form">
+                <select id="assetKind"><option value="playbook">剧本</option><option value="skill">技能</option></select>
+                <input id="assetName" placeholder="名称">
+                <input id="assetDesc" placeholder="描述">
+              </div>
+              <textarea id="assetBody" rows="5" placeholder="Markdown 正文（剧本用 1. 2. 3. 编号写步骤）"></textarea>
+              <button class="btn primary" id="addAssetBtn">创建</button>
+            </details>
+          </div>
+          <div class="card">
+            <h2>成本计量</h2>
+            <div id="costSummary" class="metric-box">加载中…</div>
+            <div class="result" id="costList"></div>
+          </div>
+          <div class="card">
+            <h2>Orders 编排</h2>
+            <div class="result" id="miseBox">加载中…</div>
+            <div id="orderList" class="list"></div>
+          </div>
+          <div class="card wide">
+            <h2>事件日志（NDJSON）</h2>
+            <div class="btn-row">
+              <button class="btn ghost small" id="refreshEventsBtn">刷新</button>
+              <span class="muted small">供外部工具消费 · .runtime/events/*.ndjson</span>
+            </div>
+            <div class="result" id="eventLog">加载中…</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 任务详情模态框 -->
+  <div class="modal-overlay" id="taskModal" style="display:none">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="modalTitle">任务详情</h2>
+          <div class="modal-meta" id="modalMeta"></div>
+        </div>
+        <button class="modal-close" id="modalClose">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

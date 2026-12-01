@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Brigade Harness · Agent 运行时控制台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <div id="sidebar-mask" class="sidebar-mask" aria-hidden="true"></div>
+    <!-- ============ 左侧会话栏 ============ -->
+    <aside id="sidebar">
+      <div class="brand">
+        <span class="brand-logo" data-icon="layers"></span>
+        <div class="brand-text">
+          <strong>Brigade Harness</strong>
+          <small>Agent Runtime Console</small>
+        </div>
+      </div>
+
+      <button id="btn-new-session" class="btn-new" type="button">
+        <span data-icon="plus"></span><span>新会话</span>
+      </button>
+
+      <div class="side-label"><span>会话</span><span id="session-count" class="count-pill">0</span></div>
+      <div id="session-list" class="session-list"></div>
+
+      <div class="side-spacer"></div>
+
+      <nav id="nav" class="side-nav" aria-label="主导航">
+        <button type="button" data-view="chat" class="active"><span data-icon="chat"></span><span>对话</span></button>
+        <button type="button" data-view="memory"><span data-icon="brain"></span><span>记忆</span><i id="memory-dot" class="nav-dot" hidden></i></button>
+        <button type="button" data-view="market"><span data-icon="store"></span><span>插件市场</span></button>
+        <button type="button" data-view="playbooks"><span data-icon="book"></span><span>剧本</span></button>
+        <button type="button" data-view="schedules"><span data-icon="clock"></span><span>定时任务</span></button>
+        <button type="button" data-view="settings"><span data-icon="settings"></span><span>设置</span></button>
+      </nav>
+
+      <div class="side-foot">
+        <span id="conn-status" class="conn-status"><i class="conn-dot"></i>本地</span>
+        <span class="side-ver">v2.0</span>
+      </div>
+    </aside>
+
+    <!-- ============ 主区 ============ -->
+    <main id="main">
+      <header id="topbar">
+        <div class="tb-left">
+          <button id="btn-menu" class="icon-btn menu-btn" type="button" title="菜单" aria-label="打开菜单"><span data-icon="menu"></span></button>
+          <label class="ws-select-wrap" title="工作区">
+            <span class="tb-ico" data-icon="folder"></span>
+            <select id="workspace-select" aria-label="选择工作区">
+              <option value="">选择工作区…</option>
+            </select>
+            <span class="sel-chevron" data-icon="chevronDown"></span>
+          </label>
+          <span id="ws-path-hint" class="tb-hint"></span>
+        </div>
+        <div class="tb-right">
+          <span id="mode-badge" class="badge badge-mode" title="当前模式">Standard</span>
+          <span id="model-badge" class="badge badge-model" title="当前模型">—</span>
+          <button id="btn-theme" class="icon-btn" type="button" title="切换深浅主题"><span data-icon="moon"></span></button>
+          <button id="btn-collapse-right" class="icon-btn" type="button" title="折叠/展开右栏"><span data-icon="columns"></span></button>
+          <button id="btn-open-settings" class="icon-btn" type="button" title="设置"><span data-icon="settings"></span></button>
+        </div>
+      </header>
+
+      <section id="views">
+        <!-- ---------- 对话视图 ---------- -->
+        <div id="view-chat" class="view active">
+          <div id="stream" class="stream" aria-live="polite"></div>
+
+          <div id="workspace-guide" class="workspace-guide" hidden>
+            <div class="guide-card">
+              <div class="guide-ico" data-icon="folder"></div>
+              <h2>先选择一个工作区</h2>
+              <p>Agent 需要一个工作目录来读写文件、执行工具。<br>选择工作区后，即可下达目标并观察运行时。</p>
+              <button id="btn-use-default-ws" class="btn-primary" type="button">使用默认工作区</button>
+              <div class="guide-alt">或在顶部下拉中选择其它工作区</div>
+            </div>
+          </div>
+
+          <div id="composer" class="composer">
+            <div class="composer-inner">
+              <div class="composer-row">
+                <div class="row-caption">模式</div>
+                <div id="mode-segments" class="segments"></div>
+                <div class="row-gap"></div>
+                <select id="playbook-select" class="mini-select" aria-label="剧本"><option value="">剧本：无</option></select>
+                <button id="btn-skills" class="mini-btn" type="button"><span data-icon="spark"></span>技能 <span id="skills-count" class="count-pill small">0</span></button>
+              </div>
+              <div id="skills-chips" class="skills-chips" hidden></div>
+              <div class="composer-box">
+                <textarea id="input" rows="3" placeholder="给 Agent 一个目标…（Enter 发送，Shift+Enter 换行）" disabled></textarea>
+                <div class="composer-actions">
+                  <span id="send-hint" class="send-hint">未选择工作区</span>
+                  <span class="row-gap"></span>
+                  <button id="btn-cancel-task" class="btn-ghost btn-cancel" type="button" hidden>取消任务</button>
+                  <button id="btn-send" class="btn-send" type="button" disabled><span data-icon="send"></span><span>发送</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ---------- 记忆页 ---------- -->
+        <div id="view-memory" class="view page-view">
+          <div class="page-head">
+            <div><h2>记忆</h2><p class="page-sub">跨会话的原则、反思与项目笔记</p></div>
+            <button id="btn-memory-refresh" class="btn-ghost" type="button"><span data-icon="refresh"></span>刷新</button>
+          </div>
+          <div class="memory-grid">
+            <div class="mem-left">
+              <div class="card">
+                <div class="card-title">范围</div>
+                <div id="memory-scopes" class="scope-list"></div>
+              </div>
+              <div class="card">
+                <div class="card-title">健康分</div>
+                <div id="health-ring" class="health-ring"></div>
+                <div id="health-meta" class="health-meta"></div>
+              </div>
+              <div class="card card-grow">
+                <div class="card-title">体检项 <span id="issue-count" class="count-pill small">0</span></div>
+                <div id="memory-issues" class="issue-list"></div>
+              </div>
+            </div>
+            <div class="mem-right">
+              <div class="card mem-notes-card">
+                <div class="card-title">
+                  <span>笔记</span>
+                  <label class="inline-search"><span data-icon="search"></span><input id="note-search" type="text" placeholder="搜索笔记…"></label>
+                </div>
+                <div id="note-list" class="note-list"></div>
+              </div>
+              <div class="card mem-preview-card">
+                <div class="card-title">预览 <span id="note-preview-title" class="muted"></span></div>
+                <div id="note-preview" class="note-preview"><div class="empty-mini">选择一条笔记查看内容</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ---------- 插件市场页 ---------- -->
+        <div id="view-market" class="view page-view">
+          <div class="page-head">
+            <div><h2>插件市场</h2><p class="page-sub">浏览、安装与启用社区插件</p></div>
+            <button id="btn-market-refresh" class="btn-ghost" type="button"><span data-icon="refresh"></span>刷新</button>
+          </div>
+          <div class="card market-top">
+            <div class="card-title">市场源 <span id="source-count" class="count-pill small">0</span></div>
+            <div id="marketplace-sources" class="source-list"></div>
+            <div class="add-source">
+              <span class="add-ico" data-icon="git"></span>
+              <input id="source-input" type="text" placeholder="本地绝对路径或 git 仓库地址">
+              <button id="btn-add-source" class="btn-primary" type="button">添加源</button>
+            </div>
+          </div>
+          <div class="market-cols">
+            <div class="market-catalog">
+              <div class="section-head">
+                <span>目录 <span id="catalog-count" class="count-pill small">0</span></span>
+                <label class="inline-search"><span data-icon="search"></span><input id="catalog-search" type="text" placeholder="搜索插件…"></label>
+              </div>
+              <div id="catalog-grid" class="catalog-grid"></div>
+            </div>
+            <div class="market-installed">
+              <div class="section-head"><span>已安装 <span id="installed-count" class="count-pill small">0</span></span></div>
+              <div id="installed-list" class="installed-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ---------- 剧本页 ---------- -->
+        <div id="view-playbooks" class="view page-view">
+          <div class="page-head">
+            <div><h2>剧本</h2><p class="page-sub">管理可复用的任务流程：Markdown 正文用 - [ ] 或 1. 编号定义步骤</p></div>
+            <div class="pb-head-actions">
+              <label class="inline-search"><span data-icon="search"></span><input id="pb-search" type="text" placeholder="搜索剧本…" aria-label="搜索剧本"></label>
+              <button id="btn-pb-new" class="btn-primary" type="button"><span data-icon="plus"></span>新建剧本</button>
+              <button id="btn-pb-reload" class="btn-ghost" type="button"><span data-icon="refresh"></span>重载</button>
+            </div>
+          </div>
+          <div id="pb-list" class="pb-list"></div>
+        </div>
+
+        <!-- ---------- 定时任务页 ---------- -->
+        <div id="view-schedules" class="view page-view">
+          <div class="page-head">
+            <div><h2>定时任务</h2><p class="page-sub">需保持 Harness 服务运行；定时默认 auto 模式，避免卡在审批</p></div>
+            <button id="btn-sch-new" class="btn-primary" type="button"><span data-icon="plus"></span>新建任务</button>
+          </div>
+          <div id="sch-status" class="card sch-status"><span class="muted">调度器状态加载中…</span></div>
+          <div id="sch-list" class="sch-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ============ 右栏计划面板 ============ -->
+    <aside id="rightbar">
+      <div class="rb-head">
+        <strong><span data-icon="layers"></span> 计划 / 目标</strong>
+        <button id="btn-hide-right" class="icon-btn" type="button" title="收起右栏"><span data-icon="chevronRight"></span></button>
+      </div>
+      <div class="rb-scroll">
+        <div class="rb-section">
+          <div class="rb-progress-head"><span id="plan-progress-text">0 / 0 步</span><span id="plan-progress-pct">0%</span></div>
+          <div class="progress"><div id="plan-progress-bar" class="progress-bar"></div></div>
+          <div id="plan-steps" class="plan-steps"><div class="empty-mini">暂无计划</div></div>
+        </div>
+        <div class="rb-section">
+          <div class="rb-title"><span data-icon="coin"></span> 成本</div>
+          <div id="cost-grid" class="stat-grid"></div>
+        </div>
+        <div class="rb-section">
+          <div class="rb-title"><span data-icon="cpu"></span> 工具统计</div>
+          <div id="tool-stats" class="stat-grid"></div>
+        </div>
+        <div class="rb-section" id="worktree-section" hidden>
+          <div class="rb-title"><span data-icon="git"></span> Worktree</div>
+          <div id="worktree-path" class="mono-path"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ============ 设置抽屉 ============ -->
+  <div id="drawer-backdrop" class="backdrop" hidden></div>
+  <aside id="settings-drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <strong><span data-icon="settings"></span> 设置</strong>
+      <button id="btn-close-drawer" class="icon-btn" type="button"><span data-icon="x"></span></button>
+    </div>
+    <div class="drawer-body">
+      <section class="form-sec">
+        <h3><span data-icon="cpu"></span> 模型</h3>
+        <label class="field"><span>Base URL</span><input id="cfg-base-url" type="text" placeholder="模型服务地址"></label>
+        <label class="field"><span>Model</span><input id="cfg-model" type="text" placeholder="模型名称"></label>
+        <label class="field"><span>API Key</span><input id="cfg-api-key" type="password" autocomplete="new-password" placeholder="留空表示不修改"></label>
+        <div id="cfg-key-hint" class="field-hint muted"></div>
+      </section>
+      <section class="form-sec">
+        <h3><span data-icon="sliders"></span> 执行参数</h3>
+        <label class="field"><span>默认模式</span>
+          <select id="cfg-mode">
+            <option value="auto">Auto（跟随会话）</option>
+            <option value="standard">Standard 标准</option>
+            <option value="handyman">Handyman 全能</option>
+            <option value="plan">Plan 规划</option>
+            <option value="chat">Chat 轻聊</option>
+          </select>
+        </label>
+        <div class="field-row">
+          <label class="field"><span>最大轮次</span><input id="cfg-max-rounds" type="number" min="1" step="1"></label>
+          <label class="field"><span>最大并发</span><input id="cfg-max-concurrency" type="number" min="1" step="1"></label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>预算 (USD)</span><input id="cfg-budget" type="number" min="0" step="0.1"></label>
+          <label class="field"><span>审批策略</span>
+            <select id="cfg-approval">
+              <option value="sensitive">仅敏感操作</option>
+              <option value="always">总是审批</option>
+              <option value="never">从不审批</option>
+            </select>
+          </label>
+        </div>
+      </section>
+      <section class="form-sec">
+        <h3><span data-icon="folder"></span> 工作区管理</h3>
+        <div id="cfg-workspaces" class="cfg-ws-list"></div>
+        <div class="add-source add-ws">
+          <input id="cfg-ws-path" type="text" placeholder="工作区绝对路径">
+          <input id="cfg-ws-name" type="text" placeholder="名称（可选）">
+          <button id="btn-add-workspace" class="btn-ghost" type="button">添加</button>
+        </div>
+      </section>
+    </div>
+    <div class="drawer-foot">
+      <span id="cfg-save-hint" class="muted"></span>
+      <button id="btn-save-config" class="btn-primary" type="button">保存设置</button>
+    </div>
+  </aside>
+
+  <!-- ============ 审批模态 ============ -->
+  <div id="approval-backdrop" class="backdrop" hidden></div>
+  <div id="approval-modal" class="modal" hidden role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <span class="modal-ico warn" data-icon="shield"></span>
+      <div><strong>需要批准工具调用</strong><small id="ap-tool-sub">该操作可能影响本机文件或系统</small></div>
+    </div>
+    <div class="modal-body">
+      <div class="ap-label">工具</div>
+      <div id="ap-tool" class="ap-tool"></div>
+      <div class="ap-label">参数</div>
+      <pre id="ap-args" class="ap-pre"></pre>
+      <div class="ap-label">原因</div>
+      <div id="ap-reason" class="ap-reason"></div>
+      <div id="ap-queue" class="ap-queue muted"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="ap-deny" class="btn-danger-ghost" type="button">拒绝</button>
+      <span class="row-gap"></span>
+      <button id="ap-once" class="btn-ghost" type="button">仅本次批准</button>
+      <button id="ap-always" class="btn-primary" type="button">本会话始终允许</button>
+    </div>
+  </div>
+
+  <!-- ============ 通用确认模态 ============ -->
+  <div id="confirm-backdrop" class="backdrop" hidden></div>
+  <div id="confirm-modal" class="modal modal-sm" hidden role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <span class="modal-ico" data-icon="alert"></span>
+      <div><strong id="confirm-title">确认操作</strong></div>
+    </div>
+    <div class="modal-body"><div id="confirm-text" class="ap-reason"></div></div>
+    <div class="modal-foot">
+      <button id="confirm-cancel" class="btn-ghost" type="button">取消</button>
+      <span class="row-gap"></span>
+      <button id="confirm-ok" class="btn-danger-ghost" type="button">确定</button>
+    </div>
+  </div>
+
+  <!-- ============ 剧本编辑模态 ============ -->
+  <div id="pb-modal-backdrop" class="backdrop" hidden></div>
+  <div id="pb-modal" class="modal pb-modal" hidden role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <span class="modal-ico" data-icon="book"></span>
+      <div><strong id="pb-modal-title">新建剧本</strong><small>Markdown 正文 · 用 - [ ] 或 1. 编号定义步骤</small></div>
+    </div>
+    <div class="modal-body">
+      <label class="field"><span>名称</span><input id="pb-f-name" type="text" placeholder="例如 code-review" autocomplete="off"></label>
+      <label class="field"><span>描述</span><input id="pb-f-desc" type="text" placeholder="一句话说明用途" autocomplete="off"></label>
+      <div class="pb-editor-grid">
+        <label class="field"><span>正文（Markdown）</span><textarea id="pb-f-body" rows="16" spellcheck="false" placeholder="### 目标&#10;&#10;- [ ] 步骤一&#10;- [ ] 步骤二"></textarea></label>
+        <div class="field"><span>步骤预览 <span id="pb-step-count" class="count-pill small">0</span></span><div id="pb-step-preview" class="pb-step-preview"></div></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span id="pb-modal-hint" class="muted pb-modal-hint"></span>
+      <button id="pb-modal-cancel" class="btn-ghost" type="button">取消</button>
+      <button id="pb-modal-save" class="btn-primary" type="button">保存</button>
+    </div>
+  </div>
+
+  <!-- ============ 定时任务编辑模态 ============ -->
+  <div id="sch-modal-backdrop" class="backdrop" hidden></div>
+  <div id="sch-modal" class="modal sch-modal" hidden role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <span class="modal-ico" data-icon="clock"></span>
+      <div><strong id="sch-modal-title">新建定时任务</strong><small>触发时新建会话执行；服务停止期间不补跑</small></div>
+    </div>
+    <div class="modal-body">
+      <div class="sch-form-grid">
+        <label class="field"><span>名称</span><input id="sch-f-name" type="text" placeholder="例如 每日晨间巡检" autocomplete="off"></label>
+        <div class="field"><span>启用</span>
+          <div class="sch-enable-row"><button id="sch-f-enabled" class="switch on" type="button" role="switch" aria-label="启用"></button><span id="sch-f-enabled-label" class="muted">已启用</span></div>
+        </div>
+      </div>
+      <div class="sch-form-grid">
+        <label class="field"><span>触发类型</span>
+          <select id="sch-f-trigger-type">
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="interval">每隔 N 分钟</option>
+            <option value="once">一次性</option>
+            <option value="cron">自定义 cron</option>
+          </select>
+        </label>
+        <div class="field" id="sch-f-time-wrap"><span>时间（HH:MM）</span><input id="sch-f-time" type="time" value="09:00"></div>
+      </div>
+      <div class="field" id="sch-f-week-wrap" hidden><span>星期（可多选）</span>
+        <div id="sch-f-weekdays" class="sch-weekdays">
+          <label><input type="checkbox" value="0"><span>日</span></label>
+          <label><input type="checkbox" value="1"><span>一</span></label>
+          <label><input type="checkbox" value="2"><span>二</span></label>
+          <label><input type="checkbox" value="3"><span>三</span></label>
+          <label><input type="checkbox" value="4"><span>四</span></label>
+          <label><input type="checkbox" value="5"><span>五</span></label>
+          <label><input type="checkbox" value="6"><span>六</span></label>
+        </div>
+      </div>
+      <div class="field" id="sch-f-interval-wrap" hidden><span>间隔分钟数（最小 1 分钟）</span><input id="sch-f-interval" type="number" min="1" step="1" value="60"></div>
+      <div class="field" id="sch-f-once-wrap" hidden><span>触发时间</span><input id="sch-f-once" type="datetime-local"></div>
+      <div class="field" id="sch-f-cron-wrap" hidden><span>cron 表达式</span><input id="sch-f-cron" type="text" placeholder="0 9 * * 1-5" autocomplete="off"></div>
+      <div class="sch-cron-hint" id="sch-cron-hint" hidden>5 字段：<code>分 时 日 月 周</code>，周日为 0/7，周一至周六为 1–6。示例 <code>0 9 * * 1-5</code> 表示周一至周五 09:00。</div>
+      <div class="sch-form-grid">
+        <label class="field"><span>剧本</span><select id="sch-f-playbook"><option value="">（无）</option></select></label>
+        <label class="field"><span>模式</span>
+          <select id="sch-f-mode">
+            <option value="auto">auto（定时推荐，不卡审批）</option>
+            <option value="standard">standard</option>
+            <option value="handyman">handyman</option>
+            <option value="plan">plan</option>
+            <option value="chat">chat</option>
+          </select>
+        </label>
+      </div>
+      <label class="field"><span>提示词（必填）</span><textarea id="sch-f-prompt" rows="3" placeholder="定时触发时下达给 Agent 的目标…"></textarea></label>
+      <div class="sch-form-grid">
+        <label class="field"><span>预算 (USD)</span><input id="sch-f-budget" type="number" min="0" step="0.1" value="0.5"></label>
+        <label class="field"><span>工作区（留空用默认）</span><input id="sch-f-workspace" type="text" placeholder="可留空" autocomplete="off"></label>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span id="sch-modal-hint" class="muted sch-modal-hint"></span>
+      <button id="sch-modal-cancel" class="btn-ghost" type="button">取消</button>
+      <button id="sch-modal-save" class="btn-primary" type="button">保存</button>
+    </div>
+  </div>
+
+  <!-- ============ Toast ============ -->
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="components.js"></script>
+  <script src="playbooks.js"></script>
+  <script src="schedules.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

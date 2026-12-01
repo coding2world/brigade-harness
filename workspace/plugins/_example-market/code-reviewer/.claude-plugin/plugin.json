@@ -1,0 +1,12 @@
+{
+  "name": "code-reviewer",
+  "version": "1.0.0",
+  "description": "代码审查子代理与审查技能",
+  "author": "Brigade Harness",
+  "agents": [
+    "./agents/reviewer.md"
+  ],
+  "skills": [
+    "./skills/review/SKILL.md"
+  ]
+}

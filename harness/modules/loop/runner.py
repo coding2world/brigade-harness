@@ -1,0 +1,648 @@
+"""AgentLoop：Brigade Harness v2 的主循环（系统心脏）。
+
+严格实现 ``core.protocols.LoopRunner`` 的 ``run / cancel / resume / is_cancelled``。
+运行期依赖一律经 ``ctx`` 取得（capabilities / brain / orc / tools / sessions / llm / bus / emit），
+只 import ``core`` 与标准库，不 import 任何其它 ``modules.*``。
+"""
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Callable
+
+from core import util
+from core.context import Context
+from core.protocols import LoopRunner
+
+from . import _common
+from .subagent import run_subagent
+
+# 后台任务强引用，防止 resume 派生的协程被 GC 提前回收
+_KEEP_ALIVE: set = set()
+
+
+class AgentLoop(LoopRunner):
+    """任务主循环：上下文组装 → 计划 → 逐步骤多轮工具调用 → 收尾，全程事件驱动。"""
+
+    def __init__(self, ctx: Context) -> None:
+        self.ctx: Context = ctx
+        self._cancelled: set[str] = set()
+        self._sem: asyncio.Semaphore | None = None
+
+    # ------------------------------------------------------------------ 基础设施
+    def _emit(self, task_id: str, event: str, data: dict[str, Any]) -> None:
+        """发事件；事件总线异常绝不影响主流程。"""
+        try:
+            self.ctx.emit(task_id, event, data)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _emit_once(self, task_id: str, event: str, data: dict[str, Any]) -> None:
+        """补发一次事件：若依赖方（如 orc.prepare / brain.reflect）已发出同样的事件则跳过。
+
+        既保证任务书要求的事件一定存在，也避免兄弟模块自 emit 造成重复刷新。
+        """
+        try:
+            for past in self.ctx.bus.history(task_id):
+                if past.get("event") == event and past.get("data") == data:
+                    return
+        except Exception:  # noqa: BLE001
+            pass
+        self._emit(task_id, event, data)
+
+    def _save(self, task: dict[str, Any]) -> None:
+        """保存 Task；存储故障不阻断循环。"""
+        try:
+            self.ctx.sessions.save_task(task)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _mark_status(self, task_id: str, status: str, error: str = "") -> None:
+        """兜底时强制回写任务状态。"""
+        try:
+            task = self.ctx.sessions.get_task(task_id)
+            if task:
+                task["status"] = status
+                if error:
+                    task["error"] = error
+                self._save(task)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _semaphore(self) -> asyncio.Semaphore:
+        """延迟创建并发闸门：run 全程 async with，限制同时运行的任务数。"""
+        if self._sem is None:
+            try:
+                limit = int((self.ctx.config().get("execution") or {}).get("max_concurrency") or 3)
+            except (TypeError, ValueError):
+                limit = 3
+            self._sem = asyncio.Semaphore(max(1, limit))
+        return self._sem
+
+    @staticmethod
+    def _safe_str(fn: Callable[[], Any]) -> str:
+        """调用同步能力方法并只接受 str；异常降级为空串。"""
+        try:
+            value = fn()
+            return value if isinstance(value, str) else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+    @staticmethod
+    def _safe_list(fn: Callable[[], Any]) -> list[dict[str, Any]]:
+        """调用同步能力方法并只接受 dict 列表；异常降级为空列表。"""
+        try:
+            value = fn()
+            return [dict(x) for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+        except Exception:  # noqa: BLE001
+            return []
+
+    @staticmethod
+    def _safe_titles(fn: Callable[[], Any]) -> list[str]:
+        """调用 ``capabilities.steps``（契约返回 ``list[str]``），异常降级为空列表。"""
+        try:
+            value = fn()
+            if not isinstance(value, list):
+                return []
+            return [str(t) for t in value if isinstance(t, (str, int, float))]
+        except Exception:  # noqa: BLE001
+            return []
+
+    @staticmethod
+    def _build_system(skill_ctx: str, brain_ctx: str, principles: str) -> str:
+        """组装 system 前缀，顺序固定：角色 → 技能 → 记忆 → 原则。"""
+        blocks = [
+            "你是 Brigade Harness 的自主 Agent。围绕目标自主使用工具推进，"
+            "可逆操作自行完成，不可逆或高风险操作才请求确认；结论要可验证、简洁。"
+            "工具调用只能通过标准 tool_calls 返回，严禁在正文里写 <|DSML|>、<｜｜DSML｜｜、"
+            "<tool_call> 等伪标记；无需调用工具时直接用纯文本回答。",
+        ]
+        if skill_ctx:
+            blocks.append("## 技能上下文\n" + skill_ctx)
+        if brain_ctx:
+            blocks.append("## 记忆注入\n" + brain_ctx)
+        if principles:
+            blocks.append(principles)
+        return "\n\n".join(blocks)
+
+    def _sync_plan(self, task: dict[str, Any], task_id: str, plan: list[dict[str, Any]]) -> None:
+        """把内存 Plan 同步到 Task 与 sessions.set_plan。"""
+        task["plan"] = [dict(s) for s in plan]
+        self._save(task)
+        try:
+            self.ctx.sessions.set_plan(task_id, [dict(s) for s in plan])
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _set_step(
+        self,
+        task: dict[str, Any],
+        task_id: str,
+        plan: list[dict[str, Any]],
+        index: int,
+        status: str,
+        output: str = "",
+    ) -> None:
+        """标记某步骤 running / done 并持久化。"""
+        plan[index]["status"] = status
+        if output:
+            plan[index]["output"] = output
+        self._sync_plan(task, task_id, plan)
+
+    def _always_allow(self, session_id: str) -> set[str]:
+        """读取会话级 always_allow（审批状态为 always 时加入）。"""
+        if not session_id:
+            return set()
+        try:
+            sess = self.ctx.sessions.get(session_id) or {}
+            return {str(x) for x in (sess.get("always_allow") or [])}
+        except Exception:  # noqa: BLE001
+            return set()
+
+    def _remember_always(self, session_id: str, name: str) -> None:
+        """把工具写入会话 always_allow，后续同类调用免审批。"""
+        if not session_id:
+            return
+        try:
+            sess = self.ctx.sessions.get(session_id) or {}
+            allow = [str(x) for x in (sess.get("always_allow") or [])]
+            if name not in allow:
+                allow.append(name)
+                self.ctx.sessions.update(session_id, {"always_allow": allow})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _task_cost(self, task_id: str) -> dict[str, Any]:
+        """取该任务的成本段（cost_tasks 里匹配），退化为全局 cost_summary。"""
+        try:
+            for row in self.ctx.orc.cost_tasks() or []:
+                if isinstance(row, dict) and str(row.get("task_id") or "") == task_id:
+                    return dict(row)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            return dict(self.ctx.orc.cost_summary() or {})
+        except Exception:  # noqa: BLE001
+            return {}
+
+    # ------------------------------------------------------------------ Protocol
+    async def run(self, task_id: str, resume: bool = False) -> None:
+        """``app.py`` 已用 ``asyncio.create_task`` 调用本方法，此处绝不再套 create_task。"""
+        async with self._semaphore():
+            try:
+                await self._execute(task_id, resume)
+            except asyncio.CancelledError:
+                # 外部取消：标记集合 + cancelled 终态，绝不向外抛
+                self._cancelled.add(task_id)
+                self._mark_status(task_id, "cancelled")
+                self._emit(task_id, "cancelled", {"id": task_id})
+            except Exception as exc:  # noqa: BLE001  任何未捕获异常都收敛为 failed + error
+                self._mark_status(task_id, "failed", str(exc))
+                self._emit(task_id, "error", {"message": f"{type(exc).__name__}: {exc}"})
+
+    def cancel(self, task_id: str) -> bool:
+        """标记取消集合，Task 置 cancelled，emit ``cancelled``。"""
+        try:
+            task = self.ctx.sessions.get_task(task_id)
+        except Exception:  # noqa: BLE001
+            task = None
+        if not task or str(task.get("status") or "") in ("completed", "failed", "cancelled"):
+            return False
+        self._cancelled.add(task_id)
+        task["status"] = "cancelled"
+        self._save(task)
+        self._emit(task_id, "cancelled", {"id": task_id})
+        return True
+
+    async def resume(self, task_id: str) -> bool:
+        """仅 paused 任务可继续；创建新的 run 任务并返回 True。"""
+        try:
+            task = self.ctx.sessions.get_task(task_id)
+        except Exception:  # noqa: BLE001
+            task = None
+        if not task or str(task.get("status") or "") != "paused":
+            return False
+        self._cancelled.discard(task_id)
+        job = asyncio.create_task(self.run(task_id, resume=True))
+        _KEEP_ALIVE.add(job)
+        job.add_done_callback(_KEEP_ALIVE.discard)
+        return True
+
+    def is_cancelled(self, task_id: str) -> bool:
+        """查取消集合。"""
+        return task_id in self._cancelled
+
+    # ------------------------------------------------------------------ 主流程
+    async def _execute(self, task_id: str, resume: bool) -> None:
+        """任务书 02-E-loop.md 的 10 个步骤，异常由 ``run`` 统一兜底。"""
+        task = self.ctx.sessions.get_task(task_id)
+        if not task:
+            self._emit(task_id, "error", {"message": "任务不存在"})
+            return
+        tid = str(task.get("id") or task_id)
+        cfg = self.ctx.config()
+        exec_cfg = cfg.get("execution") or {}
+        mode = str(task.get("mode") or "standard")
+        approval_policy = str(exec_cfg.get("approval") or "sensitive")
+        exec_mode = str(exec_cfg.get("mode") or "auto")
+        try:
+            max_rounds = max(1, int(exec_cfg.get("max_rounds") or 12))
+        except (TypeError, ValueError):
+            max_rounds = 12
+
+        # 1) status=running + task_start
+        task["status"] = "running"
+        if not resume or not task.get("started_at"):
+            task["started_at"] = util.now()
+        self._save(task)
+        self._emit(tid, "task_start", {
+            "id": tid,
+            "title": str(task.get("title") or ""),
+            "mode": mode,
+            "playbook": task.get("playbook"),
+        })
+
+        # 3) manual 模式：直接暂停等待人工
+        if exec_mode == "manual" and not resume:
+            task["status"] = "paused"
+            task["pause_reason"] = "manual"
+            self._save(task)
+            self._emit(tid, "paused", {"step": 0, "next": 1, "reason": "manual"})
+            return
+
+        # 4) 上下文组装：剧本路由 → render / inject / principles → system 前缀
+        playbook = task.get("playbook")
+        if not playbook:
+            try:
+                playbook = await self.ctx.capabilities.route(str(task.get("prompt") or ""))
+            except Exception:  # noqa: BLE001  路由失败不影响主链路
+                playbook = None
+        task["playbook"] = playbook
+        self._save(task)
+
+        skill_ctx = self._safe_str(lambda: self.ctx.capabilities.render(list(task.get("skills") or [])))
+        brain_ctx = self._safe_str(
+            lambda: self.ctx.brain.inject(str(task.get("workspace") or ""), str(task.get("prompt") or ""))
+        )
+        principles = self._safe_str(lambda: self.ctx.brain.principles(str(task.get("prompt") or "")))
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": self._build_system(skill_ctx, brain_ctx, principles)},
+            {"role": "user", "content": str(task.get("prompt") or "")},
+        ]
+
+        # 5) Plan：steps(playbook) 或单步 prompt；set_plan + emit plan
+        step_titles = self._safe_titles(lambda: self.ctx.capabilities.steps(str(playbook))) if playbook else []
+        if not step_titles:
+            step_titles = [str(task.get("prompt") or "执行任务")]
+        plan: list[dict[str, Any]] = [
+            {"index": i + 1, "title": str(t), "status": "pending", "output": ""}
+            for i, t in enumerate(step_titles)
+        ]
+        # resume 时保留已完成步骤的状态/输出，避免计划面板与进度回退为 pending
+        if resume:
+            prior = {
+                int(p.get("index")): p
+                for p in (task.get("plan") or [])
+                if isinstance(p, dict) and isinstance(p.get("index"), int)
+            }
+            for step in plan:
+                old = prior.get(int(step["index"]))
+                if old and str(old.get("status") or "") in ("done", "failed", "skipped"):
+                    step["status"] = str(old["status"])
+                    step["output"] = str(old.get("output") or "")
+        self._sync_plan(task, tid, plan)
+        # _sync_plan 经 sessions.set_plan 已 emit plan；这里用 _emit_once 兜底且避免重复
+        self._emit_once(tid, "plan", {"steps": [dict(s) for s in plan]})
+
+        # 6) orc.prepare：worktree 就绪 + 成本账本初始化
+        try:
+            prep = await self.ctx.orc.prepare(task) or {}
+        except Exception:  # noqa: BLE001  prepare 失败不阻断（成本/隔离均降级）
+            prep = {}
+        task_root = str(prep.get("worktree_path") or task.get("workspace") or "")
+        if prep.get("worktree_path"):
+            self._emit_once(tid, "worktree", {
+                "path": prep.get("worktree_path"),
+                "reused": bool(prep.get("reused")),
+            })
+            task["worktree_path"] = prep.get("worktree_path")
+            self._save(task)
+
+        # 7) 工具面：definitions + discover + subagent__delegate；emit tools_ready
+        raw_tools: list[dict[str, Any]] = []
+        raw_tools.extend(self._safe_list(lambda: self.ctx.tools.definitions(mode)))
+        try:
+            raw_tools.extend(await self.ctx.tools.discover() or [])
+        except Exception:  # noqa: BLE001  discover 失败不影响
+            pass
+        raw_tools.append(dict(_common.DELEGATE_TOOL))
+        tools = _common.dedup_tools(raw_tools)
+        by_name = {str(t.get("name") or ""): t for t in tools}
+        self._emit(tid, "tools_ready", {
+            "count": len(tools),
+            "names": [str(t.get("name") or "") for t in tools],
+        })
+        # chat 定义为「纯对话不使用工具」：工具面事件照发，但不把工具交给模型
+        openai_tools = [] if mode == "chat" else _common.to_openai_tools(tools)
+        always_allow = self._always_allow(str(task.get("session_id") or ""))
+
+        # 8) 逐步骤执行
+        total = len(plan)
+        try:
+            start = int(task.get("paused_at_step") or 0) if resume else 0
+        except (TypeError, ValueError):
+            start = 0
+        start = max(0, min(start, total))
+        results: list[dict[str, Any]] = [
+            dict(r) for r in (task.get("results") or []) if isinstance(r, dict)
+        ]
+        final_outputs: list[str] = [
+            str(r.get("output") or "") for r in results if r.get("output")
+        ]
+
+        for idx in range(start, total):
+            if self.is_cancelled(tid):
+                return
+            step = plan[idx]
+            index = int(step["index"])
+            title = str(step["title"])
+            self._emit(tid, "step_start", {"index": index, "total": total, "title": title})
+            self._set_step(task, tid, plan, idx, "running")
+            task["current_step"] = index
+            self._save(task)
+            if total > 1:
+                messages.append({"role": "user", "content": f"当前步骤 {index}/{total}：{title}。请完成该步骤。"})
+
+            step_text = ""
+            exhausted = False
+            for round_no in range(1, max_rounds + 1):
+                if self.is_cancelled(tid):
+                    return
+                self._emit(tid, "round_start", {
+                    "round": round_no, "step": index, "total_steps": total,
+                })
+                try:
+                    message, usage = await self.ctx.llm.chat_with_usage(messages, openai_tools or None)
+                except Exception as exc:  # noqa: BLE001  LLM 失败：emit error 并退出
+                    task["status"] = "failed"
+                    task["error"] = f"LLM 调用失败：{exc}"
+                    task["final"] = step_text
+                    self._save(task)
+                    self._emit(tid, "error", {"message": f"LLM 调用失败：{exc}"})
+                    return
+
+                # 取消竞态：LLM 返回瞬间已被取消则立即收敛，避免 cancelled 终态后
+                # 仍补发 cost / tool_call / tool_result（取消后不应再继续执行工具）。
+                if self.is_cancelled(tid):
+                    return
+
+                # 成本：每次 LLM 后记账，再做预算闸门
+                try:
+                    self.ctx.orc.record_cost(tid, usage or {})
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    self.ctx.orc.budget_check(tid)
+                except Exception:  # noqa: BLE001  超预算：cancel（标记集合）+ emit error 退出
+                    self._cancelled.add(tid)
+                    task["status"] = "failed"
+                    task["error"] = "预算超限"
+                    task["final"] = step_text
+                    self._save(task)
+                    self._emit(tid, "error", {"message": "预算超限"})
+                    return
+
+                # 正文：剥离 DSML 伪标记，只认 message["tool_calls"] 为真实工具调用
+                raw_content = _common.content_of(message)
+                content = _common.strip_dsml(raw_content)
+                calls = _common.normalize_calls(message)
+                # 模型把工具调用写进正文（DeepSeek 全角 DSML）导致无可读文本时，
+                # 追加一条「禁止工具标记」的提示重试一次，尽量拿到纯文本回答。
+                if not content and not calls and _common.looks_like_dsml(raw_content):
+                    try:
+                        retry_messages = list(messages) + [{
+                            "role": "user",
+                            "content": "请直接用纯文本回答上面的问题，不要输出任何工具调用、"
+                                       "DSML 标记或 XML 标签。",
+                        }]
+                        m2, u2 = await self.ctx.llm.chat_with_usage(retry_messages, None)
+                        try:
+                            self.ctx.orc.record_cost(tid, u2 or {})
+                        except Exception:  # noqa: BLE001
+                            pass
+                        content = _common.strip_dsml(_common.content_of(m2))
+                    except Exception:  # noqa: BLE001  重试失败则保留空文本兜底
+                        content = ""
+                assistant = dict(message) if isinstance(message, dict) else {"role": "assistant", "content": content}
+                assistant["role"] = "assistant"
+                assistant["content"] = content
+                if calls:
+                    assistant["tool_calls"] = _common.as_openai_tool_calls(calls)
+                else:
+                    assistant.pop("tool_calls", None)
+                messages.append(assistant)
+                if content:
+                    self._emit(tid, "assistant_message", {"content": content, "round": round_no})
+                    step_text = content
+                if not calls:
+                    break  # 该步完成
+
+                # 同一轮多个 tool_call 并行执行，结果按 tool_call_id 回填
+                round_results = await self._execute_calls(
+                    tid, calls, by_name, task_root, mode, approval_policy,
+                    str(task.get("session_id") or ""), always_allow, index, round_no,
+                )
+                for call, result in zip(calls, round_results):
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": str(result.get("content") or ""),
+                    })
+            else:
+                exhausted = True
+
+            if exhausted:
+                # 达到最大轮次：emit error，但把已有 content 作为结果保存
+                output = step_text or "(达到最大轮次，无文本输出)"
+                results.append({"step": index, "title": title, "output": output})
+                task["results"] = results
+                task["final"] = "\n\n".join(final_outputs + [output])
+                task["status"] = "failed"
+                task["error"] = "达到最大轮次"
+                self._save(task)
+                self._emit(tid, "error", {"message": "达到最大轮次"})
+                return
+
+            output = step_text or "(无文本输出)"
+            self._emit(tid, "stage_done", {"index": index, "title": title, "output": output})
+            self._set_step(task, tid, plan, idx, "done", output)
+            results.append({"step": index, "title": title, "output": output})
+            final_outputs.append(output)
+            task["results"] = results
+            self._save(task)
+
+            # supervised：还有后续步骤时暂停等人工确认
+            if exec_mode == "supervised" and idx + 1 < total:
+                task["status"] = "paused"
+                task["paused_at_step"] = idx + 1
+                task["pause_reason"] = "supervised"
+                self._save(task)
+                self._emit(tid, "paused", {
+                    "step": index,
+                    "next": idx + 2,
+                    "reason": "supervised",
+                })
+                return
+
+        # 9) 全部完成：reflect(memory) → cost → task_done → orc.finish
+        final = "\n\n".join(o for o in final_outputs if o)
+        try:
+            note = await self.ctx.brain.reflect(task, final)
+        except Exception:  # noqa: BLE001
+            note = ""
+        self._emit_once(tid, "memory", {"path": str(note or "")})
+
+        task["status"] = "completed"
+        task["completed_at"] = util.now()
+        task["final"] = final
+        self._save(task)
+        self._emit(tid, "cost", self._task_cost(tid))
+        self._emit(tid, "task_done", {"id": tid, "steps": total, "final": final})
+        try:
+            await self.ctx.orc.finish(task)
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ------------------------------------------------------------------ 工具执行
+    async def _execute_calls(
+        self,
+        task_id: str,
+        calls: list[dict[str, Any]],
+        by_name: dict[str, dict[str, Any]],
+        task_root: str,
+        mode: str,
+        approval_policy: str,
+        session_id: str,
+        always_allow: set[str],
+        index: int,
+        round_no: int,
+    ) -> list[dict[str, Any]]:
+        """同一轮的多个 tool_call 用 ``asyncio.gather`` 并行，结果按原顺序返回。"""
+        async def one(call: dict[str, Any]) -> dict[str, Any]:
+            name = str(call.get("name") or "")
+            call_id = str(call.get("id") or util.uid("call_"))
+            arguments = dict(call.get("arguments") or {})
+            definition = by_name.get(name) or {}
+            origin = str(definition.get("origin") or _common.origin_of(name))
+            schema = _common.schema_of(name, by_name)
+            started_at = util.now()
+
+            # 审批：敏感工具且策略为 sensitive / always；always_allow 命中则放行
+            try:
+                sensitive = bool(self.ctx.tools.sensitive(name))
+            except Exception:  # noqa: BLE001
+                sensitive = False
+            needs_approval = (
+                sensitive
+                and approval_policy in ("sensitive", "always")
+                and name not in always_allow
+            )
+            approved = True
+            if needs_approval:
+                request = {
+                    "id": util.uid("a_"),
+                    "task_id": task_id,
+                    "session_id": session_id,
+                    "tool": name,
+                    "arguments": dict(arguments),
+                    "reason": f"敏感工具 {name} 需要人工确认",
+                    "status": "pending",
+                    "created_at": util.now(),
+                    "resolved_at": "",
+                }
+                try:
+                    decision = await self.ctx.sessions.request_approval(request) or {}
+                except Exception:  # noqa: BLE001  审批通道故障按拒绝处理，避免误执行
+                    decision = {"status": "denied"}
+                status = str(decision.get("status") or "denied")
+                if status == "always":
+                    self._remember_always(session_id, name)
+                    always_allow.add(name)
+                    status = "approved"
+                approved = status != "denied"
+
+            self._emit(task_id, "tool_call", {
+                "id": call_id,
+                "name": name,
+                "arguments": dict(arguments),
+                "origin": origin,
+                "inputSchema": schema,
+                "round": round_no,
+                "step": index,
+            })
+
+            if not approved:
+                # 拒绝：不执行工具，直接回填 is_error=True 结果
+                result: dict[str, Any] = {
+                    "call_id": call_id,
+                    "name": name,
+                    "content": "用户拒绝执行",
+                    "is_error": True,
+                    "duration_ms": 0,
+                    "started_at": started_at,
+                    "origin": origin,
+                    "arguments": dict(arguments),
+                }
+            elif name == _common.DELEGATE_NAME:
+                # 子代理：精简内循环，不递归派生
+                try:
+                    report = await run_subagent(
+                        self.ctx, task_id, arguments, list(by_name.values()), task_root, mode,
+                        approval={
+                            "task_id": task_id,
+                            "session_id": session_id,
+                            "policy": str(self.ctx.config()["execution"].get("approval") or "sensitive"),
+                            "always_allow": always_allow,
+                        },
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    report = f"子代理执行失败：{type(exc).__name__}: {exc}"
+                result = {
+                    "call_id": call_id,
+                    "name": name,
+                    "content": str(report or ""),
+                    "is_error": False,
+                    "duration_ms": 0,
+                    "started_at": started_at,
+                    "origin": "builtin",
+                    "arguments": dict(arguments),
+                }
+            else:
+                payload = {"id": call_id, "name": name, "arguments": dict(arguments)}
+                try:
+                    raw = await self.ctx.tools.execute(payload, root=task_root or None)
+                except Exception as exc:  # noqa: BLE001  执行异常转成 is_error 结果
+                    raw = {
+                        "call_id": call_id,
+                        "name": name,
+                        "content": f"{type(exc).__name__}: {exc}",
+                        "is_error": True,
+                        "duration_ms": 0,
+                        "started_at": started_at,
+                        "origin": origin,
+                        "arguments": dict(arguments),
+                    }
+                result = _common.normalize_result(raw, call_id, name, origin, arguments)
+
+            # tool_result 事件字段严格按契约 §2：id（=call_id）/name/content/...
+            self._emit(task_id, "tool_result", {
+                "id": str(result.get("call_id") or call_id),
+                "name": str(result.get("name") or name),
+                "content": str(result.get("content") or ""),
+                "is_error": bool(result.get("is_error")),
+                "duration_ms": int(result.get("duration_ms") or 0),
+                "started_at": str(result.get("started_at") or started_at),
+                "origin": str(result.get("origin") or origin),
+            })
+            return result
+
+        return list(await asyncio.gather(*(one(call) for call in calls)))

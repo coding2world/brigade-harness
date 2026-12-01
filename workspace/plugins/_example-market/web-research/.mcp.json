@@ -1,0 +1,14 @@
+{
+  "_comment": "示例占位：echo stdio server 仅用于演示 .mcp.json 结构，Harness 不会自动启动它；把 command/args 换成真实 MCP server 后才会生效。",
+  "mcpServers": {
+    "echo": {
+      "command": "python3",
+      "args": [
+        "-u",
+        "-c",
+        "print('echo stdio server placeholder')"
+      ],
+      "description": "示例 echo stdio server（占位，不实际启动）"
+    }
+  }
+}

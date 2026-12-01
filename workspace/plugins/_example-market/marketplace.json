@@ -1,0 +1,23 @@
+{
+  "name": "example-market",
+  "description": "Brigade Harness 内置本地示例市场（由 marketplace 模块自动创建，插件未安装）",
+  "owner": {
+    "name": "Brigade Harness"
+  },
+  "plugins": [
+    {
+      "name": "code-reviewer",
+      "source": "./code-reviewer",
+      "description": "代码审查子代理 + 结构化审查技能",
+      "version": "1.0.0",
+      "author": "Brigade Harness"
+    },
+    {
+      "name": "web-research",
+      "source": "./web-research",
+      "description": "网页检索技能 + 示例 MCP stdio server",
+      "version": "1.0.0",
+      "author": "Brigade Harness"
+    }
+  ]
+}

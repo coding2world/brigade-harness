@@ -1,0 +1,30 @@
+# 运行环境
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 依赖与产物
+node_modules/
+dist/
+build/
+*.log
+logs/
+*.db
+*.sqlite3
+sessions/
+screenshot*/ 
+
+# 本地配置（含密钥）
+workspace/config.yaml
+.env
+.env.*
+
+# 系统
+.DS_Store
+
+# 运行期产物
+.runtime/
+harness/.runtime/
+runner/.runtime/

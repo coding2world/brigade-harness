@@ -1,0 +1,103 @@
+"""Brigade Harness v2 最终集成冒烟测试（lead 维护，可重复运行）。
+
+覆盖：模块装配 / NDJSON 脱敏 / 子代理审批 / catalog root /
+      空 worktree 不误发事件 / 全端点可用 / 资产完整性。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core import config, events, llm  # noqa: E402
+from core.context import Context  # noqa: E402
+
+
+def build_ctx() -> Context:
+    cfg = config.load()
+    bus = events.EventBus(config.RUNTIME_DIR)
+    ctx = Context(cfg, bus, None)  # type: ignore[arg-type]
+    ctx.llm = llm.LLMClient(ctx)
+
+    from modules.brain import create as brain
+    from modules.capabilities import create as capabilities
+    from modules.loop import create as loop
+    from modules.marketplace import create as marketplace
+    from modules.orchestration import create as orchestration
+    from modules.sessions import create as sessions
+    from modules.tools import create as tools
+
+    ctx.capabilities = capabilities(ctx)
+    ctx.brain = brain(ctx)
+    ctx.tools = tools(ctx)
+    ctx.orc = orchestration(ctx)
+    ctx.marketplace = marketplace(ctx)
+    ctx.sessions = sessions(ctx)
+    ctx.loop = loop(ctx)
+    return ctx
+
+
+def main() -> None:
+    ctx = build_ctx()
+    print("[1] 7 个模块装配 OK")
+
+    # NDJSON 脱敏：密钥被遮盖，但 token 计数字段必须保留
+    tid = "t_smoke_redact"
+    ctx.emit(tid, "tool_call", {
+        "api_key": "sk-abcdef...1234",
+        "prompt_tokens": 123,
+        "nested": {"password": "p"},
+        "text": "key sk-abcdefghijklmnopqrst",
+    })
+    rows = [r for r in ctx.bus.read_ndjson(limit=50) if r.get("task_id") == tid]
+    assert rows, "NDJSON 未写入"
+    data = rows[-1]["data"]
+    assert data["api_key"] == "***", data
+    assert data["prompt_tokens"] == 123, data
+    assert data["nested"]["password"] == "***", data
+    assert "sk-abcdef" not in json.dumps(data), data
+    print("[2] NDJSON 密钥脱敏 OK（token 计数保留）")
+
+    assert ctx.tools.sensitive("subagent__delegate") is True
+    print("[3] 子代理委派纳入审批链 OK")
+
+    catalog = ctx.marketplace.catalog()
+    assert catalog and all("root" in item for item in catalog)
+    print(f"[4] catalog root 字段 OK（{len(catalog)} 条）")
+
+    async def no_worktree() -> None:
+        await ctx.orc.prepare({"id": "t_smoke_nwt", "budget_usd": 0})
+
+    asyncio.run(no_worktree())
+    emitted = [e["event"] for e in ctx.bus.history("t_smoke_nwt")]
+    assert "worktree" not in emitted, emitted
+    print("[5] 无 worktree 不再误发事件 OK")
+
+    from app import create_app  # noqa: PLC0415
+    from fastapi.testclient import TestClient  # noqa: PLC0415
+
+    client = TestClient(create_app())
+    endpoints = [
+        "/api/health", "/api/bootstrap", "/api/capabilities", "/api/modes",
+        "/api/plugins", "/api/marketplace/catalog", "/api/tools",
+        "/api/brain/notes", "/api/brain/checkup", "/api/orders/mise",
+        "/api/cost/summary", "/api/sessions", "/api/workspaces", "/",
+    ]
+    for path in endpoints:
+        resp = client.get(path)
+        assert resp.status_code == 200, (path, resp.status_code, resp.text[:200])
+    print(f"[6] {len(endpoints)} 个端点 + 首页全部 200 OK")
+
+    stats = ctx.capabilities.stats()
+    by_kind = stats.get("by_kind", {})
+    assert by_kind.get("skill", 0) >= 90, stats
+    assert by_kind.get("playbook", 0) >= 20, stats
+    print(f"[7] 资产完整：{by_kind}")
+    print("ALL PASS")
+
+
+if __name__ == "__main__":
+    main()
