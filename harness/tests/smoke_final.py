@@ -67,6 +67,17 @@ def main() -> None:
     assert "sk-abcdef" not in json.dumps(data), data
     print("[2] NDJSON 密钥脱敏 OK（token 计数保留）")
 
+    # 历史事件回放：刷新后按 task_id 回捞工具卡/多轮消息
+    hist_tid = "t_smoke_history"
+    ctx.emit(hist_tid, "tool_call", {"id": "c1", "name": "read_file", "arguments": {"path": "a.txt"}})
+    ctx.emit(hist_tid, "tool_result", {"id": "c1", "content": "ok", "is_error": False})
+    ctx.emit(hist_tid, "assistant_message", {"content": "完成"})
+    replay = ctx.bus.read_task_events(hist_tid)
+    assert [e["event"] for e in replay] == ["tool_call", "tool_result", "assistant_message"], replay
+    assert replay[0]["data"]["arguments"] == {"path": "a.txt"}, replay[0]
+    assert [e["event"] for e in ctx.bus.read_task_events(hist_tid, limit=2)] == ["tool_result", "assistant_message"]
+    print("[2b] 历史事件回放 OK（工具调用 / 结果 / 消息，limit 生效）")
+
     assert ctx.tools.sensitive("subagent__delegate") is True
     print("[3] 子代理委派纳入审批链 OK")
 

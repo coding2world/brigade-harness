@@ -45,6 +45,7 @@
     llmProvider: 'openai',
     llmBases: null,
     llmModels: null,
+    settingsDirty: false,
     _lastView: 'chat'
   };
 
@@ -359,17 +360,51 @@
     stream.scrollTop = stream.scrollHeight;
   }
 
+  function replayTrace(sess, sid, events) {
+    var sawText = false;
+    var lastSeq = 0;
+    (events || []).forEach(function (ev) {
+      if (!ev || typeof ev !== 'object') return;
+      if (typeof ev.seq === 'number') lastSeq = Math.max(lastSeq, ev.seq);
+      var name = ev.event || '';
+      var d = (ev.data && typeof ev.data === 'object') ? ev.data : {};
+      switch (name) {
+        case 'tool_call': onToolCall(sess, d); break;
+        case 'tool_result': onToolResult(sess, d); break;
+        case 'assistant_message':
+          if (d.content) { onMessage(sess, d); sawText = true; }
+          break;
+        case 'subagent_start': onSubagentStart(sess, d); break;
+        case 'subagent_done': onSubagentDone(sess, d); break;
+        case 'plan':
+          if (Array.isArray(d.steps)) sess.plan = d.steps;
+          else if (Array.isArray(d)) sess.plan = d;
+          break;
+        case 'cost': sess.cost = (d.cost && typeof d.cost === 'object') ? d.cost : d; break;
+        default: break;
+      }
+    });
+    return { sawText: sawText, lastSeq: lastSeq };
+  }
+
   function restoreSession(sid, taskIds) {
     var sess = getSession(sid);
     if (sess.restored) { renderRightbar(); return; }
     sess.restored = true;
     var ids = Array.isArray(taskIds) ? taskIds.slice() : [];
     if (!ids.length) { renderRightbar(); return; }
-    // 按任务顺序回放完整历史（用户提问 + 助手结论），最后一条未结束的开流续接；
-    // 旧实现只取末条 final，刷新后提问与多轮历史全丢。
+    // 回放：提问 + 历史事件（工具卡 / 多轮回复 / 子代理）；旧任务没有事件时退回 final。
+    // 最后一条未结束的任务用 lastSeq 续流，避免重复回放。
     Promise.all(ids.map(function (tid) {
-      return api('/api/tasks/' + enc(tid)).then(function (t) {
-        return { tid: tid, task: t || {} };
+      return Promise.all([
+        api('/api/tasks/' + enc(tid)).catch(function () { return null; }),
+        api('/api/tasks/' + enc(tid) + '/events?limit=3000').catch(function () { return []; })
+      ]).then(function (res) {
+        return {
+          tid: tid,
+          task: res[0] || {},
+          events: Array.isArray(res[1]) ? res[1] : []
+        };
       }).catch(function () { return null; });
     })).then(function (rows) {
       var valid = rows.filter(Boolean);
@@ -377,14 +412,15 @@
         var t = row.task;
         state.taskSession[row.tid] = sid;
         if (t.prompt) appendUser(sess, String(t.prompt));
-        if (t.final) { appendAssistant(sid, t.final); sess.sawMessage = true; }
+        var replay = replayTrace(sess, sid, row.events);
+        if (!replay.sawText && t.final) { appendAssistant(sid, t.final); sess.sawMessage = true; }
         if (t.error) appendError(sess, t.error);
         if (Array.isArray(t.plan) && t.plan.length) sess.plan = t.plan;
         sess.taskId = row.tid;
         var terminal = (t.status === 'completed' || t.status === 'failed' || t.status === 'cancelled');
         if (!terminal) {
           startRun(sid, row.tid, t.title || '任务运行中');
-          if (i === valid.length - 1) openStream(sid, row.tid, 0);
+          if (i === valid.length - 1) openStream(sid, row.tid, replay.lastSeq);
         }
       });
       renderRightbar();
@@ -452,6 +488,8 @@
     };
     updateRunBar();
     if ($('run-route')) $('run-route').textContent = '';
+    var stopBtn = $('btn-run-stop');
+    if (stopBtn) { stopBtn.disabled = false; stopBtn.textContent = '停止'; }
     if (!runTimer) runTimer = setInterval(updateRunBar, 1000);
   }
 
@@ -472,6 +510,8 @@
     if (runTimer) { clearInterval(runTimer); runTimer = null; }
     var bar = $('run-bar');
     if (bar) bar.hidden = true;
+    var stopBtn = $('btn-run-stop');
+    if (stopBtn) { stopBtn.disabled = false; stopBtn.textContent = '停止'; }
   }
 
   function updateRunBar() {
@@ -485,15 +525,22 @@
     if ($('run-cost')) $('run-cost').textContent = run.cost ? fmtUsd(run.cost) : '';
     var sec = Math.max(0, Math.floor((Date.now() - run.startedAt) / 1000));
     var m = Math.floor(sec / 60), s = sec % 60;
-    if ($('run-time')) $('run-time').textContent = (m ? m + 'm ' : '') + s + 's';
+    if ($('run-time')) {
+      $('run-time').textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
   }
 
   function stopActiveRun() {
     var run = state.activeRun;
     if (!run || !run.tid) { cancelCurrent(); return; }
+    var btn = $('btn-run-stop');
+    if (btn) { btn.disabled = true; btn.textContent = '停止中…'; }
     api('/api/tasks/' + enc(run.tid) + '/cancel', { method: 'POST' }).then(function () {
       D.toast('已请求停止任务', 'success');
-    }).catch(function (e) { D.toast('停止失败：' + e.message, 'error'); });
+    }).catch(function (e) {
+      D.toast('停止失败：' + e.message, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = '停止'; }
+    });
   }
 
   function renderSessions() {
@@ -1809,10 +1856,32 @@
     if ($('settings-drawer')) $('settings-drawer').hidden = false;
     setNavActive('settings');
   }
-  function closeDrawer() {
+  function closeDrawer(force) {
+    if (!force && state.settingsDirty) {
+      askConfirm('设置尚未保存', '改动尚未保存，关闭会丢失。确定关闭吗？', function () {
+        state.settingsDirty = false;
+        closeDrawer(true);
+      });
+      return;
+    }
     if ($('drawer-backdrop')) $('drawer-backdrop').hidden = true;
     if ($('settings-drawer')) $('settings-drawer').hidden = true;
     setNavActive(state.view);
+  }
+
+  function markSettingsDirty() {
+    if (state.settingsDirty) return;
+    state.settingsDirty = true;
+    if ($('cfg-save-hint')) $('cfg-save-hint').textContent = '有未保存的修改';
+    var btn = $('btn-save-config');
+    if (btn) btn.textContent = '保存设置 •';
+  }
+
+  function clearSettingsDirty() {
+    state.settingsDirty = false;
+    if ($('cfg-save-hint')) $('cfg-save-hint').textContent = '';
+    var btn = $('btn-save-config');
+    if (btn) btn.textContent = '保存设置';
   }
 
   function renderProviderCards() {
@@ -1859,6 +1928,7 @@
     setVal('cfg-api-key', '');
     renderProviderCards();
     renderModelList(provider);
+    markSettingsDirty();
     if ($('cfg-test-result')) { $('cfg-test-result').textContent = ''; $('cfg-test-result').className = 'cfg-test-result'; }
   }
 
@@ -1893,6 +1963,7 @@
     setVal('cfg-budget', ex.budget_usd != null ? ex.budget_usd : 0);
     setVal('cfg-approval', ex.approval || 'sensitive');
     if ($('cfg-test-result')) { $('cfg-test-result').textContent = ''; $('cfg-test-result').className = 'cfg-test-result'; }
+    clearSettingsDirty();
   }
 
   function saveSettings() {
@@ -1918,7 +1989,10 @@
       if (cfg) state.config = cfg;
       fillSettings();
       updateModelBadge();
+      state.settingsDirty = false;
       if ($('cfg-save-hint')) $('cfg-save-hint').textContent = '已保存 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+      var saveBtn = $('btn-save-config');
+      if (saveBtn) saveBtn.textContent = '保存设置';
       D.toast('设置已保存', 'success');
     }).catch(function (e) {
       D.toast('保存失败：' + e.message, 'error');
@@ -2012,6 +2086,8 @@
 
   /* ================= 记忆页 ================= */
   function loadMemory() {
+    var previewCard = $('mem-preview-card');
+    if (previewCard) previewCard.hidden = !state.mem.activePath;
     var scope = state.mem.scope || 'all';
     Promise.all([
       api('/api/brain/checkup?scope=' + enc(scope)).catch(function () { return null; }),
@@ -2164,6 +2240,8 @@
   function openNote(path) {
     if (!path) return;
     state.mem.activePath = path;
+    var card = $('mem-preview-card');
+    if (card) card.hidden = false;
     renderNotes();
     var prev = $('note-preview');
     if (!prev) return;
@@ -2471,8 +2549,8 @@
     on('btn-collapse-right', 'click', toggleRight);
     on('btn-hide-right', 'click', toggleRight);
     on('btn-open-settings', 'click', openDrawer);
-    on('btn-close-drawer', 'click', closeDrawer);
-    on('drawer-backdrop', 'click', closeDrawer);
+    on('btn-close-drawer', 'click', function () { closeDrawer(); });
+    on('drawer-backdrop', 'click', function () { closeDrawer(); });
     on('btn-save-config', 'click', saveSettings);
     on('btn-add-workspace', 'click', addWorkspaceFromSettings);
 
@@ -2568,6 +2646,10 @@
         if (!b) return;
         var v = b.dataset.view;
         if (v === 'settings') { openDrawer(); setNavActive('settings'); closeMobileSidebar(); return; }
+        if (state.settingsDirty && $('settings-drawer') && !$('settings-drawer').hidden) {
+          closeDrawer();
+          return;
+        }
         closeDrawer();
         setView(v);
         closeMobileSidebar();
@@ -2588,6 +2670,11 @@
       });
     }
     on('btn-llm-test', 'click', testLLM);
+    var drawer = $('settings-drawer');
+    if (drawer) {
+      drawer.addEventListener('input', markSettingsDirty);
+      drawer.addEventListener('change', markSettingsDirty);
+    }
     on('btn-market-refresh', 'click', loadMarket);
     on('catalog-search', 'input', renderCatalog);
     var kf = $('market-kind-filter');

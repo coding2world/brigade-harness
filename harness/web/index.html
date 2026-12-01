@@ -159,7 +159,7 @@
                 </div>
                 <div id="note-list" class="note-list"></div>
               </div>
-              <div class="card mem-preview-card">
+              <div class="card mem-preview-card" id="mem-preview-card" hidden>
                 <div class="card-title">预览 <span id="note-preview-title" class="muted"></span></div>
                 <div id="note-preview" class="note-preview"><div class="empty-mini">选择一条笔记查看内容</div></div>
               </div>
@@ -288,7 +288,7 @@
         </div>
       </section>
       <section class="form-sec">
-        <h3><span data-icon="sliders"></span> 执行参数</h3>
+        <h3>执行参数</h3>
         <label class="field"><span>默认模式</span>
           <select id="cfg-mode">
             <option value="auto">Auto（跟随会话）</option>

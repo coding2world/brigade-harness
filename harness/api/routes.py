@@ -363,6 +363,11 @@ def build_router(ctx: Context) -> APIRouter:
     async def task_plan(tid: str) -> list[dict[str, Any]]:
         return need(ctx.sessions, "sessions").plan(tid)
 
+    @api.get("/tasks/{tid}/events")
+    async def task_events(tid: str, limit: int = 2000) -> list[dict[str, Any]]:
+        """历史事件：刷新后回放工具卡、多轮回复（redacted NDJSON）。"""
+        return ctx.bus.read_task_events(tid, limit=limit)
+
     @api.get("/tasks/{tid}/stream")
     async def task_stream(tid: str, after_seq: int = 0) -> StreamingResponse:
         if not ctx.sessions or not ctx.sessions.get_task(tid):

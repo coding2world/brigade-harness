@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
@@ -118,6 +118,39 @@ class EventBus:
             except Exception:  # noqa: BLE001
                 continue
         return out
+
+    def read_task_events(self, task_id: str, limit: int = 2000, days: int = 30) -> list[dict[str, Any]]:
+        """按 task_id 回捞历史 NDJSON 事件（刷新后回放工具卡 / 多轮消息用）。
+
+        只读最近 ``days`` 天的日志，按 seq 排序；坏行跳过，不影响调用方。
+        """
+        if not util.safe_name(task_id):
+            return []
+        folder = self.runtime_dir / "events"
+        if not folder.is_dir():
+            return []
+        cutoff = date.today() - timedelta(days=max(1, days))
+        out: list[dict[str, Any]] = []
+        for path in sorted(folder.glob("*.ndjson")):
+            try:
+                day = date.fromisoformat(path.stem)
+            except ValueError:
+                continue
+            if day < cutoff:
+                continue
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("task_id") == task_id:
+                    out.append(event)
+        out.sort(key=lambda ev: int(ev.get("seq") or 0))
+        return out[-max(1, limit):]
 
     async def stream(self, task_id: str, after_seq: int = 0) -> AsyncIterator[dict[str, Any]]:
         """先订阅再回放历史，按 seq 去重，避免竞态丢事件。"""

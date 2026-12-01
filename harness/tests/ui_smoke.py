@@ -108,7 +108,10 @@ def main() -> int:
         page.wait_for_timeout(200)
         check("anthropic.com" not in page.input_value("#cfg-base-url"), "切回 OpenAI 恢复该接口地址")
         page.click("#btn-close-drawer")
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(250)
+        if page.is_visible("#confirm-modal"):
+            page.click("#confirm-ok")
+            page.wait_for_timeout(300)
 
         # 5) 市场 → 剧本分支：我的剧本可见且有卡片
         page.click('#nav button[data-view="market"]')
