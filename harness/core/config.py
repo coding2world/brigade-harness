@@ -22,6 +22,8 @@ RUNTIME_DIR = Path(os.environ.get("HARNESS_RUNTIME_DIR") or (ROOT / ".runtime"))
 
 DEFAULTS: dict[str, Any] = {
     "llm": {
+        # openai = 任何 OpenAI 兼容接口（DeepSeek / Ollama / vLLM …）；anthropic = Messages API
+        "provider": "openai",
         "base_url": "https://api.openai.com/v1",
         "api_key": "",
         "model": "gpt-4o-mini",

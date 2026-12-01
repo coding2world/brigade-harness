@@ -154,8 +154,8 @@
     box.appendChild(statItem('任务数', String(status.total == null ? items.length : status.total)
       + (status.enabled != null ? ('（启用 ' + status.enabled + '）') : '')));
     box.appendChild(statItem('下次触发', dash(status.next_run_at)));
-    if (status.tick_seconds != null) box.appendChild(statItem('轮询', status.tick_seconds + 's'));
-    if (status.now) box.appendChild(statItem('服务器时间', dash(status.now)));
+    box.title = (status.tick_seconds != null ? ('每 ' + status.tick_seconds + 's 轮询') : '')
+      + (status.now ? (' · 服务器时间 ' + status.now) : '');
   }
   function statItem(k, v) {
     var n = D.el('span', 'sch-status-item');
@@ -191,7 +191,7 @@
     }
     if (!items.length) {
       box.appendChild(stateNode('暂无定时任务，点击右上「新建任务」创建'));
-      box.appendChild(D.el('div', 'empty-mini', '需保持 Harness 服务运行；定时默认 auto 模式，避免卡在审批。'));
+      box.appendChild(D.el('div', 'empty-mini', '还没有定时任务。点右上「新建任务」，到点会自动新建会话执行。'));
       return;
     }
     items.forEach(function (s) { box.appendChild(card(s)); });

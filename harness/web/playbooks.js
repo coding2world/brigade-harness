@@ -190,8 +190,10 @@
 
     var top = D.el('div', 'pb-card-top');
     top.appendChild(D.el('div', 'pb-name', name));
-    top.appendChild(D.el('span', 'pb-tag ' + (local ? 'pb-tag-local' : 'pb-tag-readonly'),
-      local ? '本地 · 可编辑' : ('只读 · ' + (p.origin || p.source || '插件'))));
+    // 本地可编辑是常态，不再逐卡打标签；只有插件内的只读剧本需要提示
+    if (!local) {
+      top.appendChild(D.el('span', 'pb-tag pb-tag-readonly', '只读 · ' + (p.origin || p.source || '插件')));
+    }
     root.appendChild(top);
     root.appendChild(D.el('div', 'pb-desc', p.description || '（无描述）'));
 

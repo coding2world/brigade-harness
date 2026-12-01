@@ -28,3 +28,8 @@ workspace/config.yaml
 .runtime/
 harness/.runtime/
 runner/.runtime/
+
+# 本机设置（可能含密钥）与测试产物
+harness/workspace/
+workspace/brain/reflections/
+workspace/plugins/.backups/

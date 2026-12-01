@@ -14,16 +14,20 @@
       <div class="brand">
         <span class="brand-logo" data-icon="layers"></span>
         <div class="brand-text">
-          <strong>Brigade Harness</strong>
-          <small>Agent Runtime Console</small>
+          <strong>Brigade</strong>
+          <small>Agent runtime</small>
         </div>
       </div>
 
       <button id="btn-new-session" class="btn-new" type="button">
-        <span data-icon="plus"></span><span>新会话</span>
+        <span data-icon="plus"></span><span>新会话</span><kbd class="kbd">N</kbd>
       </button>
 
       <div class="side-label"><span>会话</span><span id="session-count" class="count-pill">0</span></div>
+      <label class="side-search">
+        <span data-icon="search"></span>
+        <input id="session-search" type="search" placeholder="搜索会话" autocomplete="off" aria-label="搜索会话">
+      </label>
       <div id="session-list" class="session-list"></div>
 
       <div class="side-spacer"></div>
@@ -31,13 +35,13 @@
       <nav id="nav" class="side-nav" aria-label="主导航">
         <button type="button" data-view="chat" class="active"><span data-icon="chat"></span><span>对话</span></button>
         <button type="button" data-view="memory"><span data-icon="brain"></span><span>记忆</span><i id="memory-dot" class="nav-dot" hidden></i></button>
-        <button type="button" data-view="market"><span data-icon="store"></span><span>插件市场</span></button>
+        <button type="button" data-view="market"><span data-icon="store"></span><span>市场</span></button>
         <button type="button" data-view="schedules"><span data-icon="clock"></span><span>定时任务</span></button>
         <button type="button" data-view="settings"><span data-icon="settings"></span><span>设置</span></button>
       </nav>
 
       <div class="side-foot">
-        <span id="conn-status" class="conn-status"><i class="conn-dot"></i>本地</span>
+        <span id="conn-status" class="conn-status"><i class="conn-dot"></i>本地运行</span>
         <span class="side-ver">v2.0</span>
       </div>
     </aside>
@@ -57,8 +61,7 @@
           <span id="ws-path-hint" class="tb-hint"></span>
         </div>
         <div class="tb-right">
-          <span id="mode-badge" class="badge badge-mode" title="当前模式">Standard</span>
-          <span id="model-badge" class="badge badge-model" title="当前模型">—</span>
+          <span id="provider-badge" class="provider-badge" title="模型接口">—</span>
           <button id="btn-theme" class="icon-btn" type="button" title="切换深浅主题"><span data-icon="moon"></span></button>
           <button id="btn-collapse-right" class="icon-btn" type="button" title="折叠/展开右栏"><span data-icon="columns"></span></button>
           <button id="btn-open-settings" class="icon-btn" type="button" title="设置"><span data-icon="settings"></span></button>
@@ -68,6 +71,34 @@
       <section id="views">
         <!-- ---------- 对话视图 ---------- -->
         <div id="view-chat" class="view active">
+          <div id="run-bar" class="run-bar" hidden>
+            <span id="run-dot" class="run-dot"></span>
+            <span id="run-title" class="run-title">运行中</span>
+            <span id="run-step" class="run-meta mono"></span>
+            <span class="row-gap"></span>
+            <span id="run-cost" class="run-meta mono"></span>
+            <span id="run-time" class="run-meta mono">0s</span>
+            <button id="btn-run-stop" class="btn-stop" type="button">停止</button>
+          </div>
+
+          <div id="welcome" class="welcome" hidden>
+            <div class="welcome-inner">
+              <p class="eyebrow">Brigade · 本地 agent 工作台</p>
+              <h1>写下一个目标，看它把事做完</h1>
+              <p class="welcome-sub">Agent 会在你选择的工作区里读文件、执行只读命令、调用工具，并把每一步留痕。</p>
+              <ol class="welcome-steps">
+                <li><span class="ws-num">1</span><div><strong>选工作区</strong><small>决定 Agent 能读写的目录范围</small></div></li>
+                <li><span class="ws-num">2</span><div><strong>选模式</strong><small>标准模式可写文件；Plan 只读；Chat 不碰工具</small></div></li>
+                <li><span class="ws-num">3</span><div><strong>写目标</strong><small>越具体越省调用：文件、约束、验收标准</small></div></li>
+              </ol>
+              <div class="welcome-examples">
+                <span class="welcome-examples-label">从这些开始</span>
+                <div id="welcome-prompts" class="prompt-list"></div>
+              </div>
+              <button id="welcome-cta" class="btn-primary" type="button">开始第一个任务</button>
+            </div>
+          </div>
+
           <div id="stream" class="stream" aria-live="polite"></div>
 
           <div id="workspace-guide" class="workspace-guide" hidden>
@@ -86,17 +117,17 @@
                 <div class="row-caption">模式</div>
                 <div id="mode-segments" class="segments"></div>
                 <div class="row-gap"></div>
-                <select id="playbook-select" class="mini-select" aria-label="剧本"><option value="">剧本：无</option></select>
-                <button id="btn-skills" class="mini-btn" type="button"><span data-icon="spark"></span>技能 <span id="skills-count" class="count-pill small">0</span></button>
+                <select id="playbook-select" class="mini-select" aria-label="剧本"><option value="">剧本 · 无</option></select>
+                <button id="btn-skills" class="mini-btn" type="button"><span data-icon="spark"></span>技能<span id="skills-count" class="mini-count">0</span></button>
               </div>
               <div id="skills-chips" class="skills-chips" hidden></div>
               <div class="composer-box">
-                <textarea id="input" rows="3" placeholder="给 Agent 一个目标…（Enter 发送，Shift+Enter 换行）" disabled></textarea>
+                <textarea id="input" rows="3" placeholder="给 Agent 一个目标：文件、约束、验收标准" disabled></textarea>
                 <div class="composer-actions">
                   <span id="send-hint" class="send-hint">未选择工作区</span>
                   <span class="row-gap"></span>
-                  <button id="btn-cancel-task" class="btn-ghost btn-cancel" type="button" hidden>取消任务</button>
-                  <button id="btn-send" class="btn-send" type="button" disabled><span data-icon="send"></span><span>发送</span></button>
+                  <button id="btn-cancel-task" class="btn-stop" type="button" hidden>取消任务</button>
+                  <button id="btn-send" class="btn-send" type="button" disabled><span id="send-label">发送</span><kbd class="kbd kbd-inline">↵</kbd></button>
                 </div>
               </div>
             </div>
@@ -203,21 +234,24 @@
     <!-- ============ 右栏计划面板 ============ -->
     <aside id="rightbar">
       <div class="rb-head">
-        <strong><span data-icon="layers"></span> 计划 / 目标</strong>
+        <strong>运行</strong>
+        <span id="rb-status" class="rb-status">空闲</span>
+        <span class="row-gap"></span>
         <button id="btn-hide-right" class="icon-btn" type="button" title="收起右栏"><span data-icon="chevronRight"></span></button>
       </div>
       <div class="rb-scroll">
-        <div class="rb-section">
+        <div id="rb-empty" class="empty-mini" hidden>还没有运行记录。发一个目标，这里会显示步骤、成本与工具统计。</div>
+        <div class="rb-section" id="rb-plan">
           <div class="rb-progress-head"><span id="plan-progress-text">0 / 0 步</span><span id="plan-progress-pct">0%</span></div>
           <div class="progress"><div id="plan-progress-bar" class="progress-bar"></div></div>
           <div id="plan-steps" class="plan-steps"><div class="empty-mini">暂无计划</div></div>
         </div>
-        <div class="rb-section">
-          <div class="rb-title"><span data-icon="coin"></span> 成本</div>
+        <div class="rb-section" id="rb-cost">
+          <div class="rb-title">成本</div>
           <div id="cost-grid" class="stat-grid"></div>
         </div>
-        <div class="rb-section">
-          <div class="rb-title"><span data-icon="cpu"></span> 工具统计</div>
+        <div class="rb-section" id="rb-tools">
+          <div class="rb-title">工具</div>
           <div id="tool-stats" class="stat-grid"></div>
         </div>
         <div class="rb-section" id="worktree-section" hidden>
@@ -237,11 +271,26 @@
     </div>
     <div class="drawer-body">
       <section class="form-sec">
-        <h3><span data-icon="cpu"></span> 模型</h3>
-        <label class="field"><span>Base URL</span><input id="cfg-base-url" type="text" placeholder="模型服务地址"></label>
-        <label class="field"><span>Model</span><input id="cfg-model" type="text" placeholder="模型名称"></label>
+        <h3>模型接口</h3>
+        <div id="cfg-provider-cards" class="provider-cards" role="radiogroup" aria-label="模型接口">
+          <button type="button" class="provider-card" data-provider="openai">
+            <span class="provider-name">OpenAI 兼容</span>
+            <span class="provider-desc">DeepSeek / Ollama / vLLM 等 chat/completions 接口</span>
+          </button>
+          <button type="button" class="provider-card" data-provider="anthropic">
+            <span class="provider-name">Anthropic</span>
+            <span class="provider-desc">Claude Messages API（含工具调用）</span>
+          </button>
+        </div>
+        <label class="field"><span>Base URL</span><input id="cfg-base-url" type="text" placeholder="接口地址" spellcheck="false"></label>
+        <label class="field"><span>Model</span><input id="cfg-model" type="text" placeholder="模型名称" spellcheck="false" list="cfg-model-list"></label>
+        <datalist id="cfg-model-list"></datalist>
         <label class="field"><span>API Key</span><input id="cfg-api-key" type="password" autocomplete="new-password" placeholder="留空表示不修改"></label>
         <div id="cfg-key-hint" class="field-hint muted"></div>
+        <div class="cfg-test-row">
+          <button id="btn-llm-test" class="btn-ghost" type="button">测试连接</button>
+          <span id="cfg-test-result" class="cfg-test-result"></span>
+        </div>
       </section>
       <section class="form-sec">
         <h3><span data-icon="sliders"></span> 执行参数</h3>
@@ -268,9 +317,10 @@
             </select>
           </label>
         </div>
+        <div class="field-hint muted">预算 0 表示不限；到上限会停掉任务并提示。</div>
       </section>
       <section class="form-sec">
-        <h3><span data-icon="folder"></span> 工作区管理</h3>
+        <h3>工作区管理</h3>
         <div id="cfg-workspaces" class="cfg-ws-list"></div>
         <div class="add-source add-ws">
           <input id="cfg-ws-path" type="text" placeholder="工作区绝对路径">
@@ -287,12 +337,16 @@
 
   <!-- ============ 审批模态 ============ -->
   <div id="approval-backdrop" class="backdrop" hidden></div>
-  <div id="approval-modal" class="modal" hidden role="dialog" aria-modal="true">
+  <div id="approval-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="ap-title">
     <div class="modal-head">
       <span class="modal-ico warn" data-icon="shield"></span>
-      <div><strong>需要批准工具调用</strong><small id="ap-tool-sub">该操作可能影响本机文件或系统</small></div>
+      <div><strong id="ap-title">需要你的批准</strong><small id="ap-tool-sub">Agent 想执行一个敏感操作</small></div>
     </div>
     <div class="modal-body">
+      <div class="ap-risk-row">
+        <span id="ap-risk" class="ap-risk">风险 · 中</span>
+        <span id="ap-risk-text" class="ap-risk-text"></span>
+      </div>
       <div class="ap-label">工具</div>
       <div id="ap-tool" class="ap-tool"></div>
       <div class="ap-label">参数</div>
@@ -302,10 +356,10 @@
       <div id="ap-queue" class="ap-queue muted"></div>
     </div>
     <div class="modal-foot">
-      <button id="ap-deny" class="btn-danger-ghost" type="button">拒绝</button>
+      <button id="ap-deny" class="btn-ghost" type="button">拒绝</button>
       <span class="row-gap"></span>
-      <button id="ap-once" class="btn-ghost" type="button">仅本次批准</button>
-      <button id="ap-always" class="btn-primary" type="button">本会话始终允许</button>
+      <button id="ap-always" class="btn-caution" type="button">本会话始终允许</button>
+      <button id="ap-once" class="btn-primary" type="button">仅本次批准</button>
     </div>
   </div>
 

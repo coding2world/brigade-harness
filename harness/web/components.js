@@ -178,7 +178,8 @@
     const h = Math.max(0, Math.min(100, Number(health) || 0));
     const C = 2 * Math.PI * 42;
     const off = C * (1 - h / 100);
-    const color = h >= 80 ? 'var(--success)' : (h >= 50 ? 'var(--warning)' : 'var(--danger)');
+    // 健康分不是第二个主色：≥80 用中性墨色，只有低于 80 才动语义色
+    const color = h >= 80 ? 'var(--text-2)' : (h >= 50 ? 'var(--warning)' : 'var(--danger)');
     return '<svg class="ring-svg" viewBox="0 0 100 100" role="img" aria-label="健康分 ' + h + '">' +
       '<circle class="ring-bg" cx="50" cy="50" r="42"></circle>' +
       '<circle class="ring-fg" cx="50" cy="50" r="42" style="stroke:' + color +

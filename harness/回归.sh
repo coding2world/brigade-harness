@@ -2,6 +2,7 @@
 # Brigade Harness 一键回归
 #   串起 harness/tests 下全部可重复断言，输出 PASS/FAIL 汇总；任一 FAIL 非零退出。
 #   H0 阶段先跑既有 4 套 + Gate A；S1 追加迁移/快照/身份数据层验收；
+#   Provider 追加 OpenAI / Anthropic 双接口验收；
 #   S6 再把权限隔离与 eval 命中率并入这里（PRD FR-19）。
 cd "$(dirname "$0")" || exit 1
 PY="../venv/bin/python"
@@ -20,6 +21,8 @@ SUITES=(
   "smoke_final|集成冒烟：装配 / 端点 / 资产完整"
   "gate_a|H0 验收：解释器闸门 / 暴露面 / 工作区 / 单实例"
   "s1_migration|S1 地基：迁移幂等 / 回滚 / 快照恢复 / 身份数据 / 归属"
+  "llm_providers|模型接口：OpenAI 兼容 / Anthropic / 工具调用 / 流式 / 试连"
+  "ui_smoke|界面冒烟：导航 / 双接口 / 审批风险 / 搜索 / 暗色 / 移动端"
 )
 
 # schedules_full 需要 3080 上有实例；没有就临时起一个（回归结束停掉，不影响你已开的实例）。

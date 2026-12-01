@@ -94,6 +94,18 @@ def build_router(ctx: Context) -> APIRouter:
     async def llm_health() -> dict[str, Any]:
         return await ctx.llm.health()
 
+    @api.post("/llm/health")
+    async def llm_health_test(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+        """按设置页当前表单值试连（不写配置）；空字段回落到已保存配置。"""
+        override: dict[str, Any] = {}
+        for key in ("provider", "base_url", "api_key", "model"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                override[key] = value.strip()
+        if override.get("provider") not in (None, "openai", "anthropic"):
+            override.pop("provider", None)
+        return await ctx.llm.health(override)
+
     @api.get("/modes")
     async def modes() -> list[dict[str, Any]]:
         return need(ctx.sessions, "sessions").modes()
