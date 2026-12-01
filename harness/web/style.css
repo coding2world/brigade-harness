@@ -1311,3 +1311,61 @@ body {
   .composer-actions .mode-inline { max-width: 116px; }
   .composer-actions .send-hint { font-size: 10px; }
 }
+
+/* ---------- AI 输出排版：表格 / 引用 / 链接 / 段落 ---------- */
+.md-body { font-size: 13.5px; line-height: 1.75; }
+.md-body p { margin: 0 0 10px; white-space: pre-wrap; }
+.md-body > :first-child { margin-top: 0; }
+.md-body > :last-child { margin-bottom: 0; }
+.md-body h1, .md-body h2 { margin: 18px 0 8px; line-height: 1.35; }
+.md-body h2 { padding-bottom: 5px; border-bottom: 1px solid var(--border); }
+.md-body h3, .md-body h4 { margin: 14px 0 6px; }
+.md-body ul, .md-body ol { margin: 4px 0 10px; padding-left: 20px; }
+.md-body li { margin: 3px 0; }
+.md-body li::marker { color: var(--text-3); }
+.md-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.md-body a:hover { color: var(--accent-2); }
+.md-body blockquote {
+  margin: 10px 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--border-2);
+  color: var(--text-2); white-space: pre-wrap;
+}
+.md-body hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+.md-table-wrap { margin: 10px 0; overflow-x: auto; }
+.md-table { border-collapse: collapse; width: 100%; font-size: 12.5px; line-height: 1.5; }
+.md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+.md-table th { font-weight: 500; color: var(--text-2); background: var(--panel-2); white-space: nowrap; }
+.md-table tr:last-child td { border-bottom: 0; }
+.md-check { display: inline-block; width: 14px; margin-right: 4px; color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+.md-task { list-style: none; margin-left: -16px; }
+
+/* ---------- 工具调用：从大卡片降为一行记录 ---------- */
+.stream-inner { gap: 16px; }
+.tool-card {
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  border-bottom: 1px solid var(--border);
+}
+.tool-card + .tool-card { margin-top: -10px; }
+.tool-card:hover { background: transparent; }
+.tool-card.is-error { border-left: 2px solid var(--danger); padding-left: 8px; }
+.tool-card.is-orphan { border-bottom-style: dashed; }
+.tc-head { min-height: 30px; padding: 4px 6px; gap: 8px; }
+.tc-head:hover { background: var(--panel-2); border-radius: 6px; }
+.tc-ico { color: var(--text-3); }
+.tc-ico svg { width: 13px; height: 13px; }
+.tc-title { font-size: 12px; }
+.tc-title code {
+  font-family: var(--mono); font-size: 12px; color: var(--text-2);
+  background: transparent; border: 0; padding: 0;
+}
+.tc-summary { font-size: 10.5px; color: var(--text-3); }
+.tc-round { font-size: 9.5px; color: var(--text-3); opacity: .8; }
+.tc-state { min-width: 36px; gap: 5px; }
+.tc-state .dot { width: 5px; height: 5px; }
+.tc-dur { font-size: 10px; color: var(--text-3); }
+.tc-chevron svg { width: 12px; height: 12px; }
+.tc-body { border-top: 1px solid var(--border); background: transparent; }
+.tc-tabs { padding: 4px 8px 0; }
+.tc-tabs button { padding: 5px 10px; font-size: 11px; }
+.tc-panel { padding: 10px 12px; font-size: 12px; }
+.tc-pre { font-size: 11.5px; background: var(--panel-2); border-color: transparent; }
+.tc-badge { font-size: 9px; border-radius: 3px; }

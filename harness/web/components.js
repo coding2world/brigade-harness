@@ -108,42 +108,102 @@
       codes.push('<code class="md-ic">' + c + '</code>');
       return '\u0000' + (codes.length - 1) + '\u0000';
     });
+    h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
     h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
     h = h.replace(/\u0000(\d+)\u0000/g, function (m, i) { return codes[Number(i)] || ''; });
     return h;
   }
   function renderBlocks(text) {
     const lines = String(text).split('\n');
-    let out = '', listType = null, items = [];
-    function flush() {
+    let out = '', listType = null, items = [], para = [];
+
+    function flushList() {
       if (!listType) return;
       out += '<' + listType + '>' + items.map(function (x) {
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(x);
+        if (task) {
+          const mark = task[1].toLowerCase() === 'x' ? '✓' : '○';
+          return '<li class="md-task"><span class="md-check">' + mark + '</span>' + renderInline(task[2]) + '</li>';
+        }
         return '<li>' + renderInline(x) + '</li>';
       }).join('') + '</' + listType + '>';
       listType = null; items = [];
     }
+    function flushPara() {
+      if (!para.length) return;
+      out += '<p>' + renderInline(para.join('\n')) + '</p>';
+      para = [];
+    }
+    function flush() { flushList(); flushPara(); }
+    function cells(line) {
+      return String(line).trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); });
+    }
+    function isSeparator(line) {
+      return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
+    }
+
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       let m;
+      if (!line.trim()) { flush(); continue; }
       if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) {
         flush();
         out += '<h' + m[1].length + '>' + renderInline(m[2]) + '</h' + m[1].length + '>';
-      } else if ((m = /^\s*[-*+]\s+(.*)$/.exec(line))) {
-        if (listType && listType !== 'ul') flush();
-        listType = 'ul'; items.push(m[1]);
-      } else if ((m = /^\s*\d+[.)]\s+(.*)$/.exec(line))) {
-        if (listType && listType !== 'ol') flush();
-        listType = 'ol'; items.push(m[1]);
-      } else if (!line.trim()) {
-        flush();
-      } else {
-        flush();
-        out += '<p>' + renderInline(line) + '</p>';
+        continue;
       }
+      if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(line)) {
+        flush(); out += '<hr>'; continue;
+      }
+      if (/^\s*>\s?/.test(line)) {
+        flushList(); flushPara();
+        const quote = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          quote.push(lines[i].replace(/^\s*>\s?/, ''));
+          i += 1;
+        }
+        i -= 1;
+        out += '<blockquote>' + renderInline(quote.join('\n')) + '</blockquote>';
+        continue;
+      }
+      // 管道表格：表头 + 分隔行
+      if (line.indexOf('|') >= 0 && i + 1 < lines.length && isSeparator(lines[i + 1])) {
+        flushList(); flushPara();
+        const head = cells(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') >= 0) {
+          rows.push(cells(lines[i]));
+          i += 1;
+        }
+        i -= 1;
+        out += '<div class="md-table-wrap"><table class="md-table"><thead><tr>' +
+          head.map(function (c) { return '<th>' + renderInline(c) + '</th>'; }).join('') +
+          '</tr></thead><tbody>' +
+          rows.map(function (row) {
+            return '<tr>' + row.map(function (c) { return '<td>' + renderInline(c) + '</td>'; }).join('') + '</tr>';
+          }).join('') + '</tbody></table></div>';
+        continue;
+      }
+      if ((m = /^\s*[-*+]\s+(.*)$/.exec(line))) {
+        flushPara();
+        if (listType && listType !== 'ul') flushList();
+        listType = 'ul'; items.push(m[1]);
+        continue;
+      }
+      if ((m = /^\s*\d+[.)]\s+(.*)$/.exec(line))) {
+        flushPara();
+        if (listType && listType !== 'ol') flushList();
+        listType = 'ol'; items.push(m[1]);
+        continue;
+      }
+      flushList();
+      para.push(line);
     }
     flush();
     return out;
   }
+
   function renderMarkdown(src) {
     if (!src) return '';
     const parts = String(src).split(/```/);
@@ -220,7 +280,7 @@
     const head = el('div', 'tc-head');
     head.innerHTML =
       '<span class="tc-ico">' + icons.wrench + '</span>' +
-      '<span class="tc-title">工具 <code></code></span>' +
+      '<span class="tc-title"><code></code></span>' +
       '<span class="tc-summary"></span>' +
       '<span class="tc-round"></span>' +
       '<span class="tc-state"><i class="dot dot-pending"></i><span class="tc-dur"></span></span>' +

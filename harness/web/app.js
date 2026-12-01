@@ -1090,7 +1090,6 @@
 
   function finishStream(sess, st) {
     stopRun(st ? st.tid : null);
-    renderRightbar();
     if (st) {
       st.finished = true;
       st.closed = true;
@@ -1099,6 +1098,7 @@
     }
     closeBuf(sess);
     setConn('ok');
+    renderRightbar();
     renderSessions();
   }
 
@@ -1453,6 +1453,14 @@
   }
 
   /* ================= 右栏 ================= */
+  function plainPreview(text, n) {
+    var s = String(text == null ? '' : text);
+    s = s.replace(/```[\s\S]*?```/g, ' ');
+    s = s.replace(/[|#*_>`-]{2,}/g, ' ').replace(/[|#*_>`]+/g, ' ');
+    s = s.replace(/\s+/g, ' ').trim();
+    return s.length > n ? s.slice(0, n) + '…' : s;
+  }
+
   function planIcon(st) {
     if (st === 'done') return '✓';
     if (st === 'running') return '◐';
@@ -1518,7 +1526,7 @@
           row.appendChild(D.el('span', 'ps-icon st-' + st, planIcon(st)));
           var col = D.el('div', '');
           col.appendChild(D.el('div', 'ps-title', p.title || ('步骤 ' + (i + 1))));
-          if (p.output) col.appendChild(D.el('div', 'ps-output', String(p.output).slice(0, 120)));
+          if (p.output) col.appendChild(D.el('div', 'ps-output', plainPreview(p.output, 90)));
           row.appendChild(col);
           stepsBox.appendChild(row);
         });

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any, Callable
 
 from core import util
@@ -19,6 +20,17 @@ from .subagent import run_subagent
 
 # 后台任务强引用，防止 resume 派生的协程被 GC 提前回收
 _KEEP_ALIVE: set = set()
+
+
+def _clean_title(text: Any, limit: int = 80) -> str:
+    """计划标题：去 Markdown 标记、压空白、截断，避免把整段 prompt 塞进右栏。"""
+    raw = str(text or "")
+    raw = re.sub(r"```.*?```", " ", raw, flags=re.S)
+    raw = re.sub(r"[`*_>#\[\]]+", "", raw)
+    raw = re.sub(r"\s+", " ", raw).strip()
+    if len(raw) > limit:
+        return raw[:limit].rstrip() + "…"
+    return raw
 
 
 def _parse_titles(text: str) -> list[str]:
@@ -413,7 +425,8 @@ class AgentLoop(LoopRunner):
                 for step, base in zip(task["plan"], step_titles)
             ]
         if not step_titles:
-            step_titles = [prompt_text or "执行任务"]
+            step_titles = [_clean_title(prompt_text, 40) or "执行任务"]
+        step_titles = [_clean_title(title, 80) for title in step_titles]
         plan: list[dict[str, Any]] = [
             {"index": i + 1, "title": str(t), "status": "pending", "output": ""}
             for i, t in enumerate(step_titles)
