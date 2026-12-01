@@ -472,9 +472,26 @@ class AgentLoop(LoopRunner):
             lambda: self.ctx.capabilities.render([playbook])
         ) if playbook else ""
         skill_ctx = self._safe_str(lambda: self.ctx.capabilities.render(list(skills)))
-        brain_ctx = self._safe_str(
-            lambda: self.ctx.brain.inject(str(task.get("workspace") or ""), str(task.get("prompt") or ""))
-        )
+        brain_ctx = ""
+        mem_meta: dict[str, Any] = {}
+        try:
+            detail = getattr(self.ctx.brain, "inject_detail", None)
+            if callable(detail):
+                brain_ctx, mem_meta = detail(str(task.get("workspace") or ""), str(task.get("prompt") or ""))
+            else:
+                brain_ctx = self.ctx.brain.inject(
+                    str(task.get("workspace") or ""), str(task.get("prompt") or "")
+                )
+        except Exception:  # noqa: BLE001  记忆故障不影响任务
+            brain_ctx = ""
+        if not isinstance(brain_ctx, str):
+            brain_ctx = ""
+        relevant = (mem_meta or {}).get("relevant") if isinstance(mem_meta, dict) else None
+        if isinstance(relevant, list) and relevant:
+            self._emit(tid, "memory_used", {
+                "count": len(relevant),
+                "titles": [str(x) for x in relevant[:5]],
+            })
         principles = self._safe_str(lambda: self.ctx.brain.principles(str(task.get("prompt") or "")))
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self._build_system(playbook_ctx, skill_ctx, brain_ctx, principles)},

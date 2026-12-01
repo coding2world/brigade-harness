@@ -1416,3 +1416,7 @@ body {
   .active-panel { top: 56px; left: 10px; right: 10px; width: auto; }
 }
 .active-chip[hidden] { display: none; }
+
+/* 运行条：本次任务命中的记忆条数 */
+.run-memory { color: var(--text-2); }
+.run-memory::before { content: "·"; margin-right: 6px; color: var(--text-3); }

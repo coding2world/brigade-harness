@@ -97,6 +97,10 @@ def main() -> None:
     (mem_root / "brain" / "reflections" / "legacy.md").write_text(
         "# 旧反思\n这是一条没有 frontmatter 的旧反思，正文也足够长一些。\n", encoding="utf-8"
     )
+    (mem_root / "brain" / "reflections" / "newer.md").write_text(
+        "---\nkind: reflection\ntitle: 无关主题\ntask: 无关主题\ndate: 2026-12-01\n---\nNEW_TOPIC 是一条更新的、但和查询无关的反思。\n",
+        encoding="utf-8",
+    )
     mem = Brain(SimpleNamespace(workspace=str(mem_root)))
     mem_notes = mem.notes("all")
     assert all(n["path"] != "index.md" for n in mem_notes), mem_notes
@@ -105,9 +109,10 @@ def main() -> None:
     ck = mem.checkup("all")
     assert ck["issues"]["fix_first"], "缺 frontmatter 未被体检发现"
     assert ck["health"] <= 96, ck["health"]
-    inj = mem.inject("", "测试")
+    inj, meta = mem.inject_detail("", "测试任务")
     assert "工程原则" in inj and "规则一" in inj, inj[:200]
-    print("[2c] 记忆笔记 / 体检 / 注入 OK（索引剔除、task 标题、frontmatter 检查、health 封顶）")
+    assert "测试任务" in meta["relevant"], meta
+    print("[2c] 记忆笔记 / 体检 / 注入 OK（索引剔除、task 标题、frontmatter 检查、相关反思优先）")
 
     print("[3] 子代理委派纳入审批链 OK")
 

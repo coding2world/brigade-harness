@@ -490,9 +490,21 @@
     };
     updateRunBar();
     if ($('run-route')) $('run-route').textContent = '';
+    if ($('run-memory')) { $('run-memory').hidden = true; $('run-memory').textContent = ''; $('run-memory').title = ''; }
     var stopBtn = $('btn-run-stop');
     if (stopBtn) { stopBtn.disabled = false; stopBtn.textContent = '停止'; }
     if (!runTimer) runTimer = setInterval(updateRunBar, 1000);
+  }
+
+  function onMemoryUsed(sess, d, isCurrent) {
+    if (!isCurrent) return;
+    var el = $('run-memory');
+    if (!el) return;
+    var count = Number(d && d.count) || 0;
+    if (!count) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = '记忆 ' + count + ' 条';
+    el.title = (Array.isArray(d.titles) ? d.titles : []).join('\n');
   }
 
   function onRoute(sess, d, isCurrent) {
@@ -1217,6 +1229,7 @@
       case 'tool_call': onToolCall(sess, d); break;
       case 'tool_result': onToolResult(sess, d); break;
       case 'route': onRoute(sess, d, isCurrent); break;
+      case 'memory_used': onMemoryUsed(sess, d, isCurrent); break;
       case 'approval_required': enqueueApproval(d, mapped, evTid); break;
       case 'approval_resolved': onApprovalResolved(d); break;
       case 'plan': onPlan(sess, d, isCurrent); break;

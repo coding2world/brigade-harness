@@ -133,6 +133,88 @@ def _lesson_excerpt(text: str, limit: int) -> str:
     return re.sub(r"\n{3,}", "\n\n", merged).strip()[:limit]
 
 
+_STOPWORDS = {
+    "the", "and", "for", "with", "this", "that", "from", "into", "about", "what",
+    "how", "why", "when", "where", "which", "does", "did", "are", "was", "were",
+    "you", "your", "our", "它的", "可以", "什么", "怎么", "一下", "一个", "这个",
+}
+_WORD_RE = re.compile(r"[a-z0-9][a-z0-9._+-]{2,}")
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
+
+
+def _query_terms(prompt: str) -> list[str]:
+    """从 prompt 抽检索词：英文整词 + 中文片段及其 2~3 字 n-gram。"""
+    raw = str(prompt or "").lower()
+    terms: list[str] = []
+    seen: set[str] = set()
+
+    def add(term: str) -> None:
+        if len(term) < 2 or term in seen or term in _STOPWORDS:
+            return
+        seen.add(term)
+        terms.append(term)
+
+    for word in _WORD_RE.findall(raw):
+        add(word)
+    for seg in _CJK_RE.findall(raw):
+        add(seg[:8])
+        for size in (2, 3):
+            for i in range(0, max(0, len(seg) - size + 1)):
+                add(seg[i:i + size])
+    return terms[:80]
+
+
+def _relevance(title: str, body: str, terms: list[str]) -> float:
+    """粗略相关性：标题命中权重 3，正文命中权重 1，单次最多计 4 次。"""
+    if not terms:
+        return 0.0
+    title_low = str(title or "").lower()
+    hay = (title_low + "\n" + str(body or "").lower())
+    score = 0.0
+    for term in terms:
+        count = hay.count(term)
+        if count:
+            score += min(count, 4) * (3 if term in title_low else 1)
+    return score
+
+
+def _rank_reflections(folder: Path, prompt: str, limit: int = 5,
+                      with_score: bool = False) -> Any:
+    """按「与 prompt 的相关性 + 新近度」挑反思，避免只取最近 5 条把同题笔记挤掉。"""
+    files = sorted(folder.glob("*.md"), key=_mtime_key, reverse=True)
+    if not files:
+        return []
+    terms = _query_terms(prompt)
+    ranked: list[tuple[float, float, Path]] = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        meta, body = util.parse_frontmatter(text)
+        title = (
+            str(meta.get("title") or "").strip()
+            or str(meta.get("task") or "").strip()
+            or _first_h1(body)
+            or path.stem
+        )
+        score = _relevance(title, body, terms)
+        if score:
+            ranked.append((score, _mtime_key(path), path))
+    ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    scores = {item[2]: item[0] for item in ranked}
+    picked = [item[2] for item in ranked[:limit]]
+    if len(picked) < limit:
+        for path in files:
+            if path not in picked:
+                picked.append(path)
+            if len(picked) >= limit:
+                break
+    if with_score:
+        return [(path, scores.get(path, 0.0)) for path in picked]
+    return picked
+
+
 def _project_dir(projects_root: Path, workspace: str) -> Path | None:
     """把 workspace（路径或项目名）解析成 brain/projects/<名>，并做安全校验。"""
     raw = (workspace or "").strip()
@@ -326,10 +408,12 @@ class Brain:
             return ""
 
     def inject(self, workspace: str = "", prompt: str = "") -> str:
-        """拼接给 LLM 的 system 注入块（原则摘要 + 最近教训 + 项目笔记），≤8000 字。
+        """拼接给 LLM 的 system 注入块（原则摘要 + 相关反思 + 项目笔记），≤8000 字。"""
+        return self.inject_detail(workspace, prompt)[0]
 
-        任何异常都被吞掉并返回已拼好的内容（或空串），不影响主流程。
-        """
+    def inject_detail(self, workspace: str = "", prompt: str = "") -> tuple[str, dict[str, Any]]:
+        """同 inject，但额外返回本次选中的原则/反思标题（用于运行条「记忆 N 条」）。"""
+        meta: dict[str, Any] = {"principles": 0, "reflections": [], "relevant": []}
         try:
             blocks: list[str] = []
 
@@ -346,12 +430,30 @@ class Brain:
                     except Exception:  # noqa: BLE001
                         continue
                 blocks.append("\n".join(lines))
+                meta["principles"] = len(ordered[:8])
 
-            # 2) 最近 5 篇反思的教训段，每篇前 400 字
+            # 2) 反思教训：相关优先（同题旧笔记不会被最近 5 条挤掉），不足再补最新
             folder = self.root / "reflections"
             if folder.is_dir():
-                files = sorted(folder.glob("*.md"), key=_mtime_key, reverse=True)[:5]
-                lines = ["## 最近反思的教训"]
+                ranked = _rank_reflections(folder, prompt, 5, with_score=True)
+                files = [path for path, _ in ranked]
+                meta["reflections"] = []
+                meta["relevant"] = []
+                for path, score in ranked:
+                    try:
+                        note_meta, note_body = util.parse_frontmatter(path.read_text(encoding="utf-8"))
+                        note_title = (
+                            str(note_meta.get("title") or "").strip()
+                            or str(note_meta.get("task") or "").strip()
+                            or _first_h1(note_body)
+                            or path.stem
+                        )
+                    except OSError:
+                        note_title = path.stem
+                    meta["reflections"].append(note_title)
+                    if score > 0:
+                        meta["relevant"].append(note_title)
+                lines = ["## 反思教训（相关优先）"]
                 for file in files:
                     try:
                         lesson = _lesson_excerpt(file.read_text(encoding="utf-8"), 400)
@@ -378,9 +480,10 @@ class Brain:
                         blocks.append("\n".join(lines))
 
             text = "\n\n".join(blocks).strip()
-            return text[:MAX_INJECT_CHARS] if text else ""
+            meta["chars"] = len(text[:MAX_INJECT_CHARS]) if text else 0
+            return (text[:MAX_INJECT_CHARS] if text else ""), meta
         except Exception:  # noqa: BLE001
-            return ""
+            return "", meta
 
     # ---------- Protocol: 体检与索引 ----------
 
