@@ -61,12 +61,15 @@
           <span id="ws-path-hint" class="tb-hint"></span>
         </div>
         <div class="tb-right">
+          <button id="btn-active-tasks" class="active-chip" type="button" hidden
+                  title="跨会话运行中的任务"><span class="active-dot"></span><span id="active-task-count">0</span><span class="active-label">进行中</span></button>
           <span id="provider-badge" class="provider-badge" title="模型接口">—</span>
           <button id="btn-theme" class="icon-btn" type="button" title="切换深浅主题"><span data-icon="moon"></span></button>
           <button id="btn-collapse-right" class="icon-btn" type="button" title="折叠/展开右栏"><span data-icon="columns"></span></button>
           <button id="btn-open-settings" class="icon-btn" type="button" title="设置"><span data-icon="settings"></span></button>
         </div>
       </header>
+      <div id="active-panel" class="active-panel" hidden></div>
 
       <section id="views">
         <!-- ---------- 对话视图 ---------- -->

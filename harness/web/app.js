@@ -42,6 +42,7 @@
     sending: false,
     sessionQuery: '',
     activeRun: null,
+    activeTasks: [],
     llmProvider: 'openai',
     llmBases: null,
     llmModels: null,
@@ -240,6 +241,7 @@
     renderWorkspaceSelect();
     fillSettings();
     renderSessions();
+    refreshActiveTasks();
 
     if (state.sessions.length) {
       selectSession(state.sessions[0].id, true);
@@ -548,6 +550,94 @@
       D.toast('停止失败：' + e.message, 'error');
       if (btn) { btn.disabled = false; btn.textContent = '停止'; }
     });
+  }
+
+  function activeStatusLabel(status) {
+    return status === 'paused' ? '已暂停' : '运行中';
+  }
+
+  function sessionOfTask(task) {
+    var sid = task && task.session_id;
+    var list = state.sessions || [];
+    for (var i = 0; i < list.length; i++) {
+      if (sid && list[i].id === sid) return list[i];
+    }
+    for (var j = 0; j < list.length; j++) {
+      if ((list[j].task_ids || []).indexOf(task.id) >= 0) return list[j];
+    }
+    return null;
+  }
+
+  function renderActivePanel() {
+    var panel = $('active-panel');
+    if (!panel) return;
+    panel.replaceChildren();
+    var arr = state.activeTasks || [];
+    if (!arr.length) {
+      panel.appendChild(D.el('div', 'active-empty', '没有正在运行的任务'));
+      return;
+    }
+    arr.forEach(function (task) {
+      var sess = sessionOfTask(task);
+      var item = D.el('div', 'active-item');
+      item.appendChild(D.el('span', 'active-dot'));
+      var body = D.el('div', 'ai-body');
+      body.appendChild(D.el('div', 'ai-title', task.title || '未命名任务'));
+      var meta = [];
+      if (sess) meta.push(sess.title || '未命名会话');
+      if (task.current_step) meta.push('第 ' + task.current_step + ' 步');
+      if (task.updated_at) meta.push(relativeTime(task.updated_at));
+      body.appendChild(D.el('div', 'ai-meta', meta.join(' · ')));
+      item.appendChild(body);
+      item.appendChild(D.el('span', 'ai-status', activeStatusLabel(task.status)));
+      item.addEventListener('click', function () {
+        hideActivePanel();
+        if (sess && sess.id) {
+          selectSession(sess.id, true);
+          closeMobileSidebar();
+        } else {
+          D.toast('找不到该任务所属的会话', 'error');
+        }
+      });
+      panel.appendChild(item);
+    });
+  }
+
+  function renderActiveTasks() {
+    var arr = state.activeTasks || [];
+    var btn = $('btn-active-tasks');
+    if (btn) {
+      btn.hidden = arr.length === 0;
+      if ($('active-task-count')) $('active-task-count').textContent = String(arr.length);
+    }
+    var panel = $('active-panel');
+    if (!arr.length && panel && !panel.hidden) hideActivePanel();
+    if (panel && !panel.hidden) renderActivePanel();
+  }
+
+  function refreshActiveTasks() {
+    api('/api/tasks').then(function (list) {
+      state.activeTasks = (Array.isArray(list) ? list : []).filter(function (t) {
+        return t && (t.status === 'running' || t.status === 'paused');
+      });
+      renderActiveTasks();
+    }).catch(function () { /* 轮询失败静默 */ });
+  }
+
+  function hideActivePanel() {
+    var panel = $('active-panel');
+    if (panel) panel.hidden = true;
+  }
+
+  function toggleActivePanel() {
+    var panel = $('active-panel');
+    if (!panel) return;
+    if (panel.hidden) {
+      renderActivePanel();
+      panel.hidden = false;
+    } else {
+      panel.hidden = true;
+    }
   }
 
   function renderSessions() {
@@ -1105,6 +1195,10 @@
   function handleEvent(ev, sid, tid) {
     if (!ev || typeof ev !== 'object') return;
     var name = ev.event || '';
+    if (name === 'task_start' || name === 'task_done' || name === 'error' ||
+        name === 'paused' || name === 'cancelled') {
+      refreshActiveTasks();
+    }
     var d = (ev.data && typeof ev.data === 'object') ? ev.data : {};
     var evTid = ev.task_id || tid;
     var mapped = state.taskSession[evTid] || state.taskSession[tid] || sid || state.currentSid;
@@ -2710,6 +2804,14 @@
       });
     }
     on('btn-llm-test', 'click', testLLM);
+    on('btn-active-tasks', 'click', function (e) { e.stopPropagation(); toggleActivePanel(); refreshActiveTasks(); });
+    document.addEventListener('click', function (e) {
+      var panel = $('active-panel');
+      if (!panel || panel.hidden) return;
+      if (e.target.closest && (e.target.closest('#active-panel') || e.target.closest('#btn-active-tasks'))) return;
+      hideActivePanel();
+    });
+    setInterval(refreshActiveTasks, 10000);
     var drawer = $('settings-drawer');
     if (drawer) {
       drawer.addEventListener('input', markSettingsDirty);
@@ -2748,6 +2850,7 @@
         return;
       }
       if ($('confirm-modal') && !$('confirm-modal').hidden) { closeConfirm(); return; }
+      if ($('active-panel') && !$('active-panel').hidden) { hideActivePanel(); return; }
       if ($('settings-drawer') && !$('settings-drawer').hidden) { closeDrawer(); return; }
       closeMobileSidebar();
     });
