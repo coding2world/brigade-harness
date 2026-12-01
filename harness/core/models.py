@@ -137,6 +137,10 @@ class Task(BaseModel):
     results: list[dict[str, Any]] = Field(default_factory=list)
     worktree_path: str | None = None
     worktree_project: str | None = None
+    fresh: bool = False
+    cached_from: str = ""
+    cache_key: str = ""
+    cache_fingerprint: str = ""
     final: str = ""
     error: str = ""
     created_at: str = Field(default_factory=util.now)

@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any, Callable
 
-from core import util
+from core import answer_cache, util
 from core.context import Context
 from core.protocols import LoopRunner
 
@@ -408,6 +408,33 @@ class AgentLoop(LoopRunner):
             self._emit(tid, "paused", {"step": 0, "next": 1, "reason": "manual"})
             return
 
+        # 3b) 答案缓存：同 prompt + 同 workspace + 同 git HEAD/dirty 指纹
+        #     直接复用上次完成的 final，不再调模型；/fresh 或“重新调查”跳过。
+        workspace = str(task.get("workspace") or self.ctx.workspace or "")
+        prompt_text = str(task.get("prompt") or "")
+        if (
+            not resume
+            and not task.get("fresh")
+            and not task.get("worktree_project")
+            and mode != "chat"
+            and len(answer_cache.normalize_prompt(prompt_text)) >= 8
+        ):
+            fingerprint = answer_cache.workspace_fingerprint(workspace)
+            if fingerprint:
+                cache_key = answer_cache.make_key(prompt_text, workspace, mode, fingerprint)
+                task["cache_fingerprint"] = fingerprint
+                task["cache_key"] = cache_key
+                self._save(task)
+                entry = answer_cache.load(self.ctx.runtime_dir, cache_key)
+                if (
+                    entry
+                    and entry.get("fingerprint") == fingerprint
+                    and entry.get("workspace") == workspace
+                    and entry.get("mode") == mode
+                ):
+                    await self._finish_cache_hit(task, tid, entry, cache_key, fingerprint)
+                    return
+
         # 4) 上下文组装：自动匹配（剧本 + 技能）→ render / inject / principles → system 前缀
         #
         # 「自动匹配」只在用户没有显式指定时发生：
@@ -753,11 +780,84 @@ class AgentLoop(LoopRunner):
         task["completed_at"] = util.now()
         task["final"] = final
         self._save(task)
+        self._cache_save(task, final)
         self._emit(tid, "cost", self._task_cost(tid))
         self._emit(tid, "task_done", {"id": tid, "steps": total, "final": final})
         try:
             await self.ctx.orc.finish(task)
         except Exception:  # noqa: BLE001
+            pass
+
+    async def _finish_cache_hit(
+        self,
+        task: dict[str, Any],
+        tid: str,
+        entry: dict[str, Any],
+        cache_key: str,
+        fingerprint: str,
+    ) -> None:
+        """命中缓存：不调模型，直接写 final/plan 并发终态事件。"""
+        final = str(entry.get("final") or "")
+        head = fingerprint.split(":")[1][:8] if fingerprint.count(":") >= 2 else ""
+        plan = [{"index": 1, "title": "复用上次结论", "status": "done", "output": final}]
+        task.update({
+            "status": "completed",
+            "completed_at": util.now(),
+            "final": final,
+            "plan": plan,
+            "results": [{"step": 1, "title": "复用上次结论", "output": final}],
+            "cached_from": str(entry.get("task_id") or ""),
+            "cache_key": cache_key,
+            "cache_fingerprint": fingerprint,
+            "error": "",
+        })
+        self._save(task)
+        self._emit(tid, "cache_hit", {
+            "from_task_id": str(entry.get("task_id") or ""),
+            "title": str(entry.get("title") or ""),
+            "saved_at": str(entry.get("saved_at") or ""),
+            "head": head,
+        })
+        self._emit(tid, "plan", {"steps": plan})
+        self._emit(tid, "assistant_message", {"content": final, "round": 0, "cached": True})
+        self._emit(tid, "cost", {
+            "budget_usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0,
+            "total_tokens": 0, "usd": 0.0, "calls": 0, "exceeded": False,
+        })
+        self._emit(tid, "task_done", {"id": tid, "steps": 1, "final": final})
+        try:
+            await self.ctx.orc.finish(task)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _cache_save(self, task: dict[str, Any], final: str) -> None:
+        """任务完成后写缓存；指纹用任务开始时的快照，避免把已改过的仓库当成旧状态。"""
+        try:
+            if not final or len(final.strip()) < 20:
+                return
+            if task.get("worktree_project") or str(task.get("mode") or "") == "chat":
+                return
+            workspace = str(task.get("workspace") or self.ctx.workspace or "")
+            prompt_text = str(task.get("prompt") or "")
+            fingerprint = str(task.get("cache_fingerprint") or "")
+            if not fingerprint:
+                fingerprint = answer_cache.workspace_fingerprint(workspace)
+            if not fingerprint:
+                return
+            key = str(task.get("cache_key") or "")
+            if not key:
+                key = answer_cache.make_key(prompt_text, workspace, str(task.get("mode") or ""), fingerprint)
+            answer_cache.save(self.ctx.runtime_dir, key, {
+                "task_id": str(task.get("id") or ""),
+                "title": str(task.get("title") or ""),
+                "prompt": prompt_text,
+                "workspace": workspace,
+                "mode": str(task.get("mode") or ""),
+                "fingerprint": fingerprint,
+                "saved_at": util.now(),
+                "final": final,
+            })
+        except Exception:  # noqa: BLE001  缓存失败不影响任务
             pass
 
     # ------------------------------------------------------------------ 工具执行

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -121,6 +122,31 @@ def main() -> None:
     rt_steps = ctx.capabilities.steps("runtime-forensics")
     assert not any("throughput checkpoint" in s.lower() for s in inv_steps), inv_steps
     assert not any("throughput checkpoint" in s.lower() for s in rt_steps), rt_steps
+    # 答案缓存：git 指纹随 HEAD/dirty 变化，命中才复用
+    from core import answer_cache
+    repo = Path(tempfile.mkdtemp(prefix="smoke_cache_"))
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t",
+                    "commit", "--allow-empty", "-q", "-m", "init"], cwd=repo, check=True)
+    (repo / "a.txt").write_text("one", encoding="utf-8")
+    subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t",
+                    "commit", "-q", "-m", "a"], cwd=repo, check=True)
+    fp1 = answer_cache.workspace_fingerprint(str(repo))
+    assert fp1.startswith("git:"), fp1
+    key1 = answer_cache.make_key("同一个问题", str(repo), "standard", fp1)
+    cache_rt = tempfile.mkdtemp(prefix="smoke_cache_rt_")
+    answer_cache.save(cache_rt, key1, {
+        "final": "缓存答案", "fingerprint": fp1, "workspace": str(repo),
+        "mode": "standard", "saved_at": "2099-01-01T00:00:00", "task_id": "t_old",
+    })
+    assert answer_cache.load(cache_rt, key1)["final"] == "缓存答案"
+    assert fp1 != answer_cache.workspace_fingerprint(str(Path("/tmp")))
+    (repo / "a.txt").write_text("two", encoding="utf-8")
+    fp2 = answer_cache.workspace_fingerprint(str(repo))
+    assert fp2 != fp1, (fp1, fp2)
+    print("[2e] 答案缓存指纹 OK（HEAD/dirty 变化即失配）")
+
     print("[2d] 剧本元步骤已收敛（investigation/runtime-forensics 不再有 checkpoint 阶段）")
 
     print("[3] 子代理委派纳入审批链 OK")

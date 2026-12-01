@@ -373,6 +373,11 @@
       switch (name) {
         case 'tool_call': onToolCall(sess, d); break;
         case 'tool_result': onToolResult(sess, d); break;
+        case 'cache_hit':
+          sess.streamEl.appendChild(sysNote('refresh', '复用上次结论' +
+            (d.saved_at ? '（' + relativeTime(d.saved_at) + '）' : '') +
+            '，本次 0 次模型调用；输入 /fresh 可重新调查'));
+          break;
         case 'assistant_message':
           if (d.content) { onMessage(sess, d); sawText = true; }
           break;
@@ -494,6 +499,16 @@
     var stopBtn = $('btn-run-stop');
     if (stopBtn) { stopBtn.disabled = false; stopBtn.textContent = '停止'; }
     if (!runTimer) runTimer = setInterval(updateRunBar, 1000);
+  }
+
+  function onCacheHit(sess, d, isCurrent) {
+    if (!isCurrent) return;
+    var when = d && d.saved_at ? relativeTime(d.saved_at) : '';
+    var head = d && d.head ? ' · HEAD ' + d.head : '';
+    var text = '复用上次结论' + (when ? '（' + when + head + '）' : head) +
+      '，本次 0 次模型调用；输入 /fresh 可重新调查';
+    sess.streamEl.appendChild(sysNote('refresh', text));
+    D.toast('命中答案缓存，未调用模型', 'success');
   }
 
   function onMemoryUsed(sess, d, isCurrent) {
@@ -1230,6 +1245,7 @@
       case 'tool_result': onToolResult(sess, d); break;
       case 'route': onRoute(sess, d, isCurrent); break;
       case 'memory_used': onMemoryUsed(sess, d, isCurrent); break;
+      case 'cache_hit': onCacheHit(sess, d, isCurrent); break;
       case 'approval_required': enqueueApproval(d, mapped, evTid); break;
       case 'approval_resolved': onApprovalResolved(d); break;
       case 'plan': onPlan(sess, d, isCurrent); break;
@@ -1716,9 +1732,14 @@
     var skills = [];
     var noPlaybook = false;
     var noSkills = false;
+    var fresh = false;
     var out = text.replace(/(^|[\s])[\/]([^\s]+)/g, function (all, lead, token) {
       var name = token;
       var lower = name.toLowerCase();
+      if (lower === 'fresh' || lower === '重新调查' || lower === '重新查') {
+        fresh = true;
+        return lead;
+      }
       if (lower === 'no-playbook' || lower === 'none-playbook' || name === '不用剧本' || name === '无剧本') {
         noPlaybook = true;
         return lead;
@@ -1750,7 +1771,8 @@
       playbook: playbook,
       skills: skills,
       noPlaybook: noPlaybook,
-      noSkills: noSkills
+      noSkills: noSkills,
+      fresh: fresh
     };
   }
 
@@ -1758,7 +1780,8 @@
     var q = String(query || '').toLowerCase();
     var extras = [
       { kind: 'option', name: '不用剧本', token: '/no-playbook', desc: '本次不套剧本，让 Agent 自己规划', keywords: 'no-playbook 不用 无 剧本' },
-      { kind: 'option', name: '不用技能', token: '/no-skills', desc: '本次不注入任何技能', keywords: 'no-skills 不用 无 技能' }
+      { kind: 'option', name: '不用技能', token: '/no-skills', desc: '本次不注入任何技能', keywords: 'no-skills 不用 无 技能' },
+      { kind: 'option', name: '重新调查', token: '/fresh', desc: '跳过答案缓存，重新执行', keywords: 'fresh 重新 调查 缓存' }
     ].filter(function (it) {
       if (!q) return true;
       return (it.name + ' ' + it.keywords).toLowerCase().indexOf(q) >= 0;
@@ -1887,7 +1910,8 @@
         mode: state.currentMode,
         workspace: ws.path || '',
         playbook: playbook,
-        skills: skills
+        skills: skills,
+        fresh: !!parsed.fresh
       };
       if (realSid) body.session_id = realSid;
       return api('/api/chat', { method: 'POST', body: JSON.stringify(body) }).then(function (task) {

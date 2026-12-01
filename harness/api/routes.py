@@ -303,7 +303,7 @@ def build_router(ctx: Context) -> APIRouter:
         # 只接受白名单字段：避免客户端注入 status/plan/results/worktree_path 等内部状态
         allowed = {
             "mode", "playbook", "skills", "budget_usd", "worktree_project",
-            "max_rounds", "max_concurrency", "approval", "title", "workspace",
+            "max_rounds", "max_concurrency", "approval", "title", "workspace", "fresh",
         }
         extra: dict[str, Any] = {key: payload[key] for key in allowed if key in payload}
 
