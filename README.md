@@ -55,6 +55,107 @@ cd harness && ./回归.sh
 
 ---
 
+## Architecture
+
+### Layered view
+
+The frontend never touches the filesystem. Everything goes through FastAPI, and every module receives its collaborators from a single `Context` assembled at startup. Modules never import one another — they only import `core`.
+
+```mermaid
+flowchart TB
+    UI["Web SPA<br/>web/"]
+    API["FastAPI router<br/>api/routes.py · 71 endpoints"]
+    APP["app.py<br/>assembly · startup guards · banner"]
+    CTX["Context<br/>dependency injection"]
+
+    subgraph MOD["8 independent modules — no cross-imports"]
+        CAP["capabilities<br/>skills · playbooks · plugins"]
+        BRAIN["brain<br/>memory · principles · reflection"]
+        TOOLS["tools<br/>builtin · MCP · registry"]
+        ORC["orchestration<br/>orders · worktree · cost"]
+        MKT["marketplace<br/>catalog · install"]
+        SESS["sessions<br/>sessions · tasks · approvals"]
+        LOOP["loop<br/>agent loop · subagents"]
+        SCHED["scheduling<br/>cron · triggers"]
+    end
+
+    CORE["core/ — the only shared layer<br/>models · events · protocols · config · llm · util"]
+    RT[".runtime/<br/>sessions · tasks · approvals · events · cost"]
+    WS["workspace/<br/>skills · playbooks · agents · mcp · plugins · brain"]
+
+    UI -->|"HTTP + SSE"| API
+    APP -->|"builds"| CTX
+    API -->|"uses"| CTX
+    CTX -.-> CAP
+    CTX -.-> BRAIN
+    CTX -.-> TOOLS
+    CTX -.-> ORC
+    CTX -.-> MKT
+    CTX -.-> SESS
+    CTX -.-> LOOP
+    CTX -.-> SCHED
+    API -->|"task lifecycle"| LOOP
+    API -->|"queries"| SESS
+    MOD --> CORE
+    CAP --> WS
+    BRAIN --> WS
+    CORE -->|"atomic writes"| RT
+```
+
+### How one task runs
+
+The agent loop is a state machine driven by events. Sensitive tools pause at an approval gate; every round emits events that the UI renders as cards, and the same events are mirrored to an NDJSON log.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant UI as Web UI
+    participant API as REST /api/chat
+    participant L as Agent Loop
+    participant C as Capabilities + Brain
+    participant M as LLM
+    participant T as Tools
+    participant S as Sessions + EventBus
+    participant R as .runtime
+
+    U->>UI: goal + workspace
+    UI->>API: POST /api/chat
+    API->>S: create task (queued)
+    S->>R: atomic write task JSON
+    API-->>UI: task_id
+    API->>L: run(task_id)
+    L->>C: resolve playbook / skills, inject memory
+    C-->>L: instructions + principles
+    L->>S: set_plan(playbook steps)
+
+    loop while rounds < max_rounds
+        L->>M: chat(messages, tool definitions)
+        M-->>L: assistant text + tool_calls
+        alt sensitive tool
+            L->>S: request_approval()
+            S-->>UI: approval_required (SSE)
+            UI-->>S: approve / reject
+        end
+        L->>T: execute(call)
+        T-->>L: ToolResult (timed)
+        L->>S: emit(tool_call / tool_result), record cost
+        S-->>UI: SSE events
+        Note over S,R: events also appended to NDJSON
+    end
+
+    L->>C: reflect(task, final answer)
+    C->>R: structured reflection
+    L->>S: task_done
+    S-->>UI: SSE task_done
+```
+
+**Two rules worth remembering:**
+
+1. **Dependency inversion** — `app.py` builds one `Context`; modules receive `ctx.capabilities`, `ctx.tools`, `ctx.sessions`, etc. A module can be replaced by swapping the object returned from its `create(ctx)` factory.
+2. **Files are the truth** — sessions, tasks, approvals, cost, and notes are plain JSON/Markdown under `.runtime/` and `workspace/`. All writes go through `core.util.atomic_write_json`.
+
+---
+
 ## Documentation
 
 Most design documents are in Chinese. This README and the handover guide are the English starting points.
