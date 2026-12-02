@@ -307,6 +307,7 @@
     const pResult = el('div', 'tc-panel'); pResult.dataset.panel = 'result'; pResult.hidden = true;
     const pSchema = el('div', 'tc-panel'); pSchema.dataset.panel = 'schema'; pSchema.hidden = true;
     const pTiming = el('div', 'tc-panel'); pTiming.dataset.panel = 'timing'; pTiming.hidden = true;
+    let pDiff = null;
 
     const preArgs = el('pre', 'tc-pre'); preArgs.textContent = safeJson(c.arguments || {});
     pArgs.appendChild(preArgs);
@@ -332,7 +333,8 @@
       result: null,
       isError: false,
       startedAt: '',
-      durationMs: null
+      durationMs: null,
+      taskId: c.task_id || c.taskId || ''
     };
 
     function kv(rows) {
@@ -401,9 +403,65 @@
         pre.textContent = card.result || '（空结果）';
         pResult.appendChild(pre);
       }
+      if (d.undo && d.undo.diff) renderUndo(d.undo);
       card.renderOverview();
       card.renderTiming();
     };
+
+    function renderUndo(undo) {
+      if (!pDiff) {
+        pDiff = el('div', 'tc-panel'); pDiff.dataset.panel = 'diff'; pDiff.hidden = true;
+        const tab = el('button', '', '差异');
+        tab.type = 'button'; tab.dataset.tab = 'diff';
+        tabs.appendChild(tab);
+        body.appendChild(pDiff);
+      }
+      pDiff.replaceChildren();
+      const meta = el('div', 'tc-diff-meta');
+      meta.textContent = undo.path + '   +' + (undo.added || 0) + '  -' + (undo.removed || 0) +
+        (undo.existed ? '' : '（新文件）') + (undo.truncated ? ' · diff 已截断' : '');
+      pDiff.appendChild(meta);
+      const pre = el('pre', 'tc-pre tc-diff');
+      String(undo.diff || '').split('\n').forEach(function (line) {
+        const span = el('span', line.indexOf('+++') === 0 || line.indexOf('---') === 0 ? 'diff-meta'
+          : (line.charAt(0) === '+' ? 'diff-add' : (line.charAt(0) === '-' ? 'diff-del' : '')));
+        span.textContent = line + '\n';
+        pre.appendChild(span);
+      });
+      pDiff.appendChild(pre);
+      const btn = el('button', 'btn-ghost tc-undo', '撤销此次写入');
+      btn.type = 'button';
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        runUndo(btn, undo, false);
+      });
+      pDiff.appendChild(btn);
+    }
+
+    function runUndo(btn, undo, force) {
+      const bridge = window.Brigade || {};
+      if (!card.taskId || !bridge.api) {
+        if (bridge.toast) bridge.toast('缺少任务 id，无法撤销', 'error');
+        return;
+      }
+      btn.disabled = true;
+      const url = '/api/tasks/' + encodeURIComponent(card.taskId) +
+        '/undo/' + encodeURIComponent(undo.id) + (force ? '?force=1' : '');
+      bridge.api(url, { method: 'POST' }).then(function (r) {
+        btn.textContent = '已撤销';
+        if (bridge.toast) bridge.toast(r && r.action === 'deleted' ? '已删除新写入的文件' : '已恢复到写入前', 'success');
+      }).catch(function (err) {
+        btn.disabled = false;
+        const msg = (err && err.message) || '撤销失败';
+        if (/已变化/.test(msg) && bridge.askConfirm) {
+          bridge.askConfirm('文件已变化', '这次写入之后文件又被修改，强制撤销会覆盖后续修改。', function () {
+            runUndo(btn, undo, true);
+          });
+        } else if (bridge.toast) {
+          bridge.toast(msg, 'error');
+        }
+      });
+    }
 
     card.renderOverview();
     card.renderTiming();
@@ -416,7 +474,7 @@
       const btn = e.target.closest ? e.target.closest('button[data-tab]') : null;
       if (!btn) return;
       tabs.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b === btn); });
-      [pOverview, pArgs, pResult, pSchema, pTiming].forEach(function (p) {
+      body.querySelectorAll('.tc-panel').forEach(function (p) {
         p.hidden = p.dataset.panel !== btn.dataset.tab;
       });
     });

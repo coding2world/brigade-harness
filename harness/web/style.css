@@ -1420,3 +1420,11 @@ body {
 /* 运行条：本次任务命中的记忆条数 */
 .run-memory { color: var(--text-2); }
 .run-memory::before { content: "·"; margin-right: 6px; color: var(--text-3); }
+
+/* ---------- 写入差异 / 撤销 ---------- */
+.tc-diff-meta { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); margin-bottom: 6px; }
+.tc-diff span { display: block; }
+.tc-diff .diff-add { color: var(--success); background: var(--success-soft); }
+.tc-diff .diff-del { color: var(--danger); background: var(--danger-soft); }
+.tc-diff .diff-meta { color: var(--text-3); }
+.tc-undo { margin-top: 8px; font-size: 11px; padding: 3px 9px; }

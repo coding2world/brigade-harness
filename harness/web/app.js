@@ -418,12 +418,12 @@
       valid.forEach(function (row, i) {
         var t = row.task;
         state.taskSession[row.tid] = sid;
+        sess.taskId = row.tid;
         if (t.prompt) appendUser(sess, String(t.prompt));
         var replay = replayTrace(sess, sid, row.events);
         if (!replay.sawText && t.final) { appendAssistant(sid, t.final); sess.sawMessage = true; }
         if (t.error) appendError(sess, t.error);
         if (Array.isArray(t.plan) && t.plan.length) sess.plan = t.plan;
-        sess.taskId = row.tid;
         var terminal = (t.status === 'completed' || t.status === 'failed' || t.status === 'cancelled');
         if (!terminal) {
           startRun(sid, row.tid, t.title || '任务运行中');
@@ -1127,7 +1127,8 @@
       inputSchema: d.inputSchema || d.schema,
       origin: d.origin,
       round: (d.round != null ? d.round : sess.round),
-      step: (d.step != null ? d.step : sess.step)
+      step: (d.step != null ? d.step : sess.step),
+      task_id: sess.taskId
     });
     sess.toolCards[id] = card;
     sess.streamEl.appendChild(card.el);
@@ -1145,7 +1146,8 @@
         arguments: d.arguments || {},
         round: sess.round,
         step: sess.step,
-        orphan: true
+        orphan: true,
+        task_id: sess.taskId
       });
       sess.toolCards[id] = card;
       sess.streamEl.appendChild(card.el);

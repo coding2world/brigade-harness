@@ -13,6 +13,7 @@ from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import StreamingResponse
 
 from core import config as core_config
+from core import undo as undo_store
 from core import util
 from core.context import Context
 
@@ -367,6 +368,20 @@ def build_router(ctx: Context) -> APIRouter:
     async def task_events(tid: str, limit: int = 2000) -> list[dict[str, Any]]:
         """历史事件：刷新后回放工具卡、多轮回复（redacted NDJSON）。"""
         return ctx.bus.read_task_events(tid, limit=limit)
+
+    @api.post("/tasks/{tid}/undo/{uid}")
+    async def undo_write(tid: str, uid: str, force: bool = False) -> dict[str, Any]:
+        """把一次 write_file 恢复到写入前；文件已变化时需 force=1。"""
+        task = need(ctx.sessions, "sessions").get_task(tid)
+        if not task:
+            raise HTTPException(404, "任务不存在")
+        root = str(task.get("worktree_path") or task.get("workspace") or ctx.workspace)
+        try:
+            return undo_store.restore(ctx.runtime_dir, tid, uid, root, force=force)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @api.get("/tasks/{tid}/stream")
     async def task_stream(tid: str, after_seq: int = 0) -> StreamingResponse:

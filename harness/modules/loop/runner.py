@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import re
+from pathlib import Path
 from typing import Any, Callable
 
-from core import answer_cache, util
+from core import answer_cache, undo as undo_store, util
 from core.context import Context
 from core.protocols import LoopRunner
 
@@ -860,6 +862,76 @@ class AgentLoop(LoopRunner):
         except Exception:  # noqa: BLE001  缓存失败不影响任务
             pass
 
+    def _snapshot_write(self, task_root: str, name: str, arguments: dict[str, Any]) -> dict[str, Any] | None:
+        """write_file 执行前读取原内容；越界/过大/非文本则放弃撤销。"""
+        if name != "builtin__write_file":
+            return None
+        rel = str(arguments.get("path") or "").strip()
+        if not rel:
+            return None
+        try:
+            base = Path(task_root or self.ctx.workspace).resolve()
+            target = (base / rel).resolve()
+            if not util.within(target, base):
+                return None
+            if target.is_file() and target.stat().st_size > 2_000_000:
+                return None
+            before = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else None
+            return {
+                "path": target.relative_to(base).as_posix(),
+                "before": before,
+                "base": str(base),
+                "abs_path": str(target),
+            }
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _attach_undo(self, task_id: str, result: dict[str, Any], snapshot: dict[str, Any]) -> None:
+        """写入成功后生成 diff + 撤销记录，挂在 tool_result 上。"""
+        try:
+            base = Path(snapshot["base"])
+            rel = str(snapshot["path"])
+            target = (base / rel).resolve()
+            if not util.within(target, base):
+                return
+            after = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
+            before = snapshot.get("before")
+            if before == after:
+                return
+            diff = "\n".join(difflib.unified_diff(
+                (before or "").splitlines(),
+                after.splitlines(),
+                fromfile="a/" + rel,
+                tofile="b/" + rel,
+                lineterm="",
+            ))
+            truncated = len(diff) > 16000
+            if truncated:
+                diff = diff[:16000] + "\n… diff 已截断"
+            added = sum(1 for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
+            removed = sum(1 for line in diff.splitlines() if line.startswith("-") and not line.startswith("---"))
+            undo_id = undo_store.save(self.ctx.runtime_dir, task_id, {
+                "task_id": task_id,
+                "path": rel,
+                "abs_path": str(target),
+                "before": before,
+                "after": after,
+                "call_id": str(result.get("call_id") or ""),
+                "tool": str(result.get("name") or ""),
+                "created_at": util.now(),
+            })
+            result["undo"] = {
+                "id": undo_id,
+                "path": rel,
+                "diff": diff,
+                "added": added,
+                "removed": removed,
+                "truncated": truncated,
+                "existed": before is not None,
+            }
+        except Exception:  # noqa: BLE001  撤销记录失败不影响写入
+            pass
+
     # ------------------------------------------------------------------ 工具执行
     async def _execute_calls(
         self,
@@ -957,6 +1029,7 @@ class AgentLoop(LoopRunner):
                     "arguments": dict(arguments),
                 }
             else:
+                undo_before = self._snapshot_write(task_root, name, arguments)
                 payload = {"id": call_id, "name": name, "arguments": dict(arguments)}
                 try:
                     raw = await self.ctx.tools.execute(payload, root=task_root or None)
@@ -972,9 +1045,11 @@ class AgentLoop(LoopRunner):
                         "arguments": dict(arguments),
                     }
                 result = _common.normalize_result(raw, call_id, name, origin, arguments)
+                if undo_before is not None and not result.get("is_error"):
+                    self._attach_undo(task_id, result, undo_before)
 
             # tool_result 事件字段严格按契约 §2：id（=call_id）/name/content/...
-            self._emit(task_id, "tool_result", {
+            result_event = {
                 "id": str(result.get("call_id") or call_id),
                 "name": str(result.get("name") or name),
                 "content": str(result.get("content") or ""),
@@ -982,7 +1057,10 @@ class AgentLoop(LoopRunner):
                 "duration_ms": int(result.get("duration_ms") or 0),
                 "started_at": str(result.get("started_at") or started_at),
                 "origin": str(result.get("origin") or origin),
-            })
+            }
+            if isinstance(result.get("undo"), dict):
+                result_event["undo"] = result["undo"]
+            self._emit(task_id, "tool_result", result_event)
             return result
 
         return list(await asyncio.gather(*(one(call) for call in calls)))

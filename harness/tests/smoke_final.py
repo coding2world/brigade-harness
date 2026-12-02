@@ -145,6 +145,21 @@ def main() -> None:
     (repo / "a.txt").write_text("two", encoding="utf-8")
     fp2 = answer_cache.workspace_fingerprint(str(repo))
     assert fp2 != fp1, (fp1, fp2)
+    # 撤销：绝对路径记录，恢复前内容
+    from core import undo as undo_store
+    undo_root = Path(tempfile.mkdtemp(prefix="smoke_undo_"))
+    target = undo_root / "a.txt"
+    target.write_text("before\n", encoding="utf-8")
+    undo_rt = tempfile.mkdtemp(prefix="smoke_undo_rt_")
+    uid = undo_store.save(undo_rt, "t_undo", {
+        "path": "a.txt", "abs_path": str(target),
+        "before": "before\n", "after": "after\n", "created_at": "2026-12-02T00:00:00",
+    })
+    target.write_text("after\n", encoding="utf-8")
+    undo_store.restore(undo_rt, "t_undo", uid, undo_root)
+    assert target.read_text(encoding="utf-8") == "before\n"
+    print("[2f] 写文件撤销 OK（恢复写入前内容，路径校验）")
+
     print("[2e] 答案缓存指纹 OK（HEAD/dirty 变化即失配）")
 
     print("[2d] 剧本元步骤已收敛（investigation/runtime-forensics 不再有 checkpoint 阶段）")
