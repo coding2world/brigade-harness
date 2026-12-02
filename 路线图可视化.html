@@ -185,6 +185,12 @@
   .fnote{font-size:12px; color:var(--ink-4); line-height:1.8; max-width:760px}
   .fnote b{color:var(--ink-3); font-weight:600}
 
+  .status-banner{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap;
+    background:#eef2ff; border:1px solid #c7d2fe; border-radius:12px; padding:14px 18px; margin:0 0 8px;
+    font-size:12.5px; color:#3730a3; line-height:1.6}
+  .status-banner b{font-size:11px; letter-spacing:.08em; color:#4f46e5}
+  .status-banner em{font-style:normal; color:#312e81; font-weight:650}
+
   /* reveal：用 CSS 动画而非滚动触发，保证打印/截图/无 JS 时内容始终可见 */
   @keyframes rise{from{opacity:0; transform:translateY(9px)} to{opacity:1; transform:none}}
   .rv{animation:rise .6s cubic-bezier(.16,1,.3,1) both}
@@ -246,6 +252,12 @@
       <div><div class="k">决策闸门</div><div class="v num">4 个</div></div>
       <div><div class="k">服务对象</div><div class="v">1 → 5 人</div></div>
     </div>
+  </div>
+
+  <div class="status-banner">
+    <b>状态 · 2026-12-02</b>
+    <span><em>S0 止血</em> 与 <em>S1 地基</em> 已完成；当前进入 <em>S2 门禁</em>（鉴权与归属隔离）。</span>
+    <span>已核实：9 模块 · 74 端点 · 24 剧本 / 95 技能 · 9 套回归 251 项断言 · schema v2。</span>
   </div>
 
   <section id="phases">
@@ -507,11 +519,11 @@
       <div class="dt rv" style="--c:#d97706;--cbg:#fffaeb">
         <div class="dh"><span class="tag">H0</span><h3>止血 · 先关窗再装门锁</h3></div>
         <dl>
-          <dt>范围</dt><dd>解释器开关 · lan 守卫 · 工作区路径黑名单 · 单实例互斥锁 · 87 项回归</dd>
+          <dt>范围</dt><dd>解释器开关 · lan 守卫 · 工作区路径黑名单 · 单实例互斥锁 · 87 项回归（现 9 套 251 项）</dd>
           <dt>不做</dt><dd>登录页、数据模型、前端路由。只碰后端开关。</dd>
           <dt>理由</dt><dd>两处最危险的暴露面合计 1.0 人日即可消除；等三周做完鉴权，是把低成本确定性收益压在后面排队。</dd>
         </dl>
-        <div class="gate-line"><b>Gate A</b> 4 条手动验证全过 + 87 断言全绿 + 旧数据哈希未变</div>
+        <div class="gate-line"><b>Gate A</b> 4 条手动验证全过 + 87 断言全绿（现 251）+ 旧数据哈希未变</div>
       </div>
 
       <div class="dt rv" style="--c:#4f46e5;--cbg:#eef2ff">
@@ -519,7 +531,7 @@
         <dl>
           <dt>范围</dt><dd>S1 地基（User / owner_id / 迁移 / 快照）· S2 门禁（中间件 / 登录 / 隔离 / 审批）· S3 留痕（审计 / 配额 / 名录）</dd>
           <dt>不做</dt><dd>体验改造。灰度期只允许修闸门暴露的问题。</dd>
-          <dt>风险</dt><dd>71 端点漏挂一处即留后门 → 用「遍历 routes 逐条打无票据请求」的断言，不用人工清单。</dd>
+          <dt>风险</dt><dd>74 端点漏挂一处即留后门 → 用「遍历 routes 逐条打无票据请求」的断言，不用人工清单。</dd>
         </dl>
         <div class="gate-line"><b>Gate B</b> 越权断言 ≥12 项全绿 + 迁移计数一致 + 灰度 1 人 3 天无事故</div>
       </div>

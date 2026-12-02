@@ -4,7 +4,7 @@ A **local AI agent runtime console**. You give it a goal; the agent loops throug
 
 Brigade brings together capabilities from three upstream projects: pstack's playbooks, brainmaxxing's memory vault, and noodle's scheduling engine. It is not a chat window — it is a control surface for a running agent.
 
-> **Status.** v2 (the Harness-style console on port 3080) is the active codebase. v1 (port 8765) is frozen as a rollback baseline. The product is moving from a single-user local tool to a small-team tool for 3–5 people, with trust and ownership isolation taking priority over new features.
+> **Status.** v2 (the Harness-style console on port 3080) is the active codebase; v1 (port 8765) is frozen as a rollback baseline. S0 (hardening) and S1 (data foundation) are complete: sessions, schedules, and workspaces carry `owner_id` / `added_by`, the schema is at v2, a verified idempotent migration has run, and the identity data layer is in place. **S2 (authentication and ownership enforcement) is next — the 74 endpoints are still unauthenticated.** The product is moving from a single-user local tool to a small-team tool for 3–5 people.
 
 ---
 
@@ -25,7 +25,7 @@ The launcher scripts have Chinese names: `启动Harness.sh` means "start Harness
 
 > ⚠️ **There is no login or authentication yet.** Anyone who can reach the port can read/write files and execute tools. Do not expose this to the public internet. LAN mode is for trusted, same-network use — turn it off when you are done.
 
-Run the full regression suite (5 suites, 120 assertions):
+Run the full regression suite (9 suites, 251 assertions):
 
 ```bash
 cd harness && ./回归.sh
@@ -43,6 +43,10 @@ cd harness && ./回归.sh
 - **Memory loop** — structured reflections are written after each task and injected back into the next one.
 - **Scheduling** — daily, weekly, interval, cron, and one-shot triggers with an in-process scheduler.
 - **Cost and budget** — token accounting, per-task budget cut-off, git worktree isolation, and NDJSON event logs.
+- **Two LLM providers** — OpenAI-compatible endpoints (DeepSeek / Ollama / vLLM) and Anthropic Messages API, switchable in settings.
+- **Automatic playbook matching** — the router picks a playbook from the goal, with a keyword fallback.
+- **Reversible edits** — preview the diff before `write_file`, then undo it from the UI.
+- **Answer cache** — identical prompts against the same git HEAD / dirty state reuse the previous result.
 
 ### Hardened boundaries (Sprint 0 / "H0")
 
@@ -52,6 +56,14 @@ cd harness && ./回归.sh
 | Non-loopback binding | **Requires confirmation** | Setting `HARNESS_HOST=0.0.0.0` directly is refused; use `./启动Harness.sh lan` |
 | Single instance | **Mutually exclusive** | One process may own a `.runtime/` directory; a second one is refused with the owning PID, preventing `sessions.json` overwrites |
 | Workspace paths | **Allowlisted** | `/`, `/Users`, `~`, system directories, and first-level directories cannot be added as agent workspaces |
+
+### Data foundation (Sprint 1)
+
+- `owner_id` on sessions and schedules, `added_by` / `shared` on workspaces. Schema version 2.
+- `migrate.py` — offline rehearsal on a copy, count checks, full backup, byte-for-byte rollback, idempotent re-runs.
+- Rolling snapshots (20) plus `.corrupt.<ts>` preservation and recovery.
+- Identity data layer in `.runtime/auth.json`: salted password hash, ticket signing key, member directory. **No endpoint enforces it yet.**
+- Five-count migration proof: sessions 15→15, tasks 15→15, cost records 48→48, workspaces 0→0, schedules 0→0.
 
 ---
 
@@ -64,11 +76,12 @@ cd harness && ./回归.sh
 ```mermaid
 flowchart TB
     UI["Web SPA<br/>web/"]
-    API["FastAPI router<br/>api/routes.py · 71 endpoints"]
+    API["FastAPI router<br/>api/routes.py · 74 endpoints"]
     APP["app.py<br/>assembly · startup guards · banner"]
     CTX["Context<br/>dependency injection"]
 
-    subgraph MOD["8 independent modules — no cross-imports"]
+    subgraph MOD["9 independent modules — no cross-imports"]
+        AUTH["auth<br/>password · tickets · members"]
         CAP["capabilities<br/>skills · playbooks · plugins"]
         BRAIN["brain<br/>memory · principles · reflection"]
         TOOLS["tools<br/>builtin · MCP · registry"]
@@ -86,6 +99,7 @@ flowchart TB
     UI -->|"HTTP + SSE"| API
     APP -->|"builds"| CTX
     API -->|"uses"| CTX
+    CTX -.-> AUTH
     CTX -.-> CAP
     CTX -.-> BRAIN
     CTX -.-> TOOLS
@@ -141,7 +155,7 @@ Architecture documents live in `harness/specs/`: `00-架构重设计.md` explain
 
 ```
 brigade/
-├── harness/          v2 console — active development (8 decoupled modules)
+├── harness/          v2 console — active development (9 decoupled modules)
 ├── backend/ + web/   v1 workbench — frozen, port 8765
 ├── workspace/        Your assets: skills, playbooks, brain, mcp, plugins, projects
 ├── tests/            v1 test scripts
@@ -169,4 +183,4 @@ When interpreter execution is enabled, the agent can still run arbitrary code on
 
 ## Roadmap
 
-The active plan moves through four stages: **H0 Harden** (done) → **v2.1 Trustworthy** (identity, ownership, audit) → **v2.2 Usable** (onboarding, readable errors, recovery) → **v2.3 Resilient** (predictable cost, self-healing) → **v3.x** (only if explicit triggers fire). See [产品路线图与迭代规划-v1.0.md](产品路线图与迭代规划-v1.0.md) for gates, trade-offs, and the list of things deliberately left undone.
+The active plan moves through four stages: **H0 Harden** (done) → **v2.1 Trustworthy** (identity enforcement, ownership isolation, audit) → **v2.2 Usable** (onboarding, readable errors, recovery) → **v2.3 Resilient** (predictable cost, self-healing) → **v3.x** (only if explicit triggers fire). See [产品路线图与迭代规划-v1.0.md](产品路线图与迭代规划-v1.0.md) for gates, trade-offs, and the list of things deliberately left undone.

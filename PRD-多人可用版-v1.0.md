@@ -20,7 +20,13 @@
 
 | 轮次 | 日期 | 结论 | 主要修订 |
 |---|---|---|---|
-| 待评审 | — | — | — |
+| 1 | 2026-12-01 | 通过（本人自评） | 确立 S0/S1/S2 排序；配额默认值改为实测 P95×1.5；成本预估提级为 S6 |
+| 2 | 2026-12-02 | 状态同步 | 追加实现状态表；S0、S1 完成，S2 进行中 |
+
+> **实现状态（2026-12-02）**：本文档定义的是完整目标态，实施顺序以 `产品路线图与迭代规划-v1.0.md` 为准。
+> S0 完成四道安全开关；S1 完成 `owner_id` / 迁移 / 快照 / 身份数据层（schema v2）；
+> 当前 S2 尚未给 74 个端点挂鉴权，**FR-01~FR-08 的「能用」不等于「已强制」**。
+> 9 套回归 251 项断言全绿；详见 `S1-迁移报告-2026-12-01.md` 与 `交接手册.md`。
 
 ---
 
@@ -639,26 +645,26 @@ A 忘关的浏览器被别人拿到 → 管理员在成员名录里一键踢下�
 
 | 需求 | PRD 章节 | 关键落点 | 测试用例 | 状态 |
 |---|---|---|---|---|
-| FR-01 口令登录 | 7-A / 9.1 | `api/routes.py` + 新 `modules/auth` | TC-01 | 待开发 |
-| FR-02 票据 | 7-A | 中间件 + `core/config.py` | TC-02 | 待开发 |
+| FR-01 口令登录 | 7-A / 9.1 | `api/routes.py` + 新 `modules/auth` | TC-01 | 数据层就绪，待 S2 |
+| FR-02 票据 | 7-A | 中间件 + `core/config.py` | TC-02 | 密钥已生成，待 S2 |
 | FR-03 限流 | 7-A | `modules/auth` | TC-03 | 待开发 |
-| FR-04 成员名录 | 7-A | `modules/auth` + `web/` 新页 | TC-04 | 待开发 |
-| FR-05 会话归属 | 7-B / 10.1 | `modules/sessions/store.py` | TC-05 | 待开发 |
-| FR-06 工作区白名单 | 7-B | `modules/sessions/store.py` | TC-06 | 待开发 |
-| FR-07 审批归属 | 7-B / 9.2 | `modules/sessions/approvals.py` | TC-07 | 待开发 |
-| FR-08 配额与成本 | 7-B / 10.3 | `modules/orchestration` cost | TC-08 | 待开发 |
-| FR-09 解释器开关 | 7-C | `modules/tools/builtin.py` 白名单 | TC-09 | 待开发 |
-| FR-10 审计 | 7-C / 10.2 | 复用 `core/events.py` + 新页 | TC-10 | 待开发 |
-| FR-11 网络守卫 | 7-C | `harness/app.py` + `启动Harness.sh` | TC-11 | 待开发 |
-| FR-12 引导 | 7-D | `harness/web/` | TC-12 | 待开发 |
-| FR-13 错误可读化 | 7-D | `app.py` 异常处理 + `web/` | TC-13 | 待开发 |
-| FR-14 断线恢复 | 7-D / 9.2 | `web/app.js` SSE | TC-14 | 待开发 |
-| FR-15 能力检索 | 7-D | `web/` 选择器 | TC-15 | 待开发 |
-| FR-16 导出 | 7-D | `web/` + `api` | TC-16 | 待开发 |
-| FR-17 存储加固 | 7-E / 9.3 | `modules/sessions/store.py` + `core/util.py` | TC-17 | 待开发 |
-| FR-18 健康自检 | 7-E | `api/routes.py` `/health` | TC-18 | 待开发 |
-| FR-19 一键回归 | 7-E | 新 `回归.sh` | TC-19 | 待开发 |
-| FR-20 定时归属 | 7-E | `modules/scheduling/store.py` | TC-20 | 待开发 |
+| FR-04 成员名录 | 7-A | `modules/auth` + `web/` 新页 | TC-04 | 数据结构就绪，界面待 S5 |
+| FR-05 会话归属 | 7-B / 10.1 | `modules/sessions/store.py` | TC-05 | 数据就绪，隔离待 S2 |
+| FR-06 工作区白名单 | 7-B | `modules/sessions/store.py` | TC-06 | 黑名单已实现，白名单待 S2 |
+| FR-07 审批归属 | 7-B / 9.2 | `modules/sessions/approvals.py` | TC-07 | 待 S2 |
+| FR-08 配额与成本 | 7-B / 10.3 | `modules/orchestration` cost | TC-08 | 归因待 S3 |
+| FR-09 解释器开关 | 7-C | `modules/tools/builtin.py` 白名单 | TC-09 | 已实现（H0） |
+| FR-10 审计 | 7-C / 10.2 | 复用 `core/events.py` + 新页 | TC-10 | 待 S3 |
+| FR-11 网络守卫 | 7-C | `harness/app.py` + `启动Harness.sh` | TC-11 | 已实现（H0） |
+| FR-12 引导 | 7-D | `harness/web/` | TC-12 | 待 S4 |
+| FR-13 错误可读化 | 7-D | `app.py` 异常处理 + `web/` | TC-13 | 待 S4 |
+| FR-14 断线恢复 | 7-D / 9.2 | `web/app.js` SSE | TC-14 | 待 S5 |
+| FR-15 能力检索 | 7-D | `web/` 选择器 | TC-15 | 待 S5 |
+| FR-16 导出 | 7-D | `web/` + `api` | TC-16 | 待 S5 |
+| FR-17 存储加固 | 7-E / 9.3 | `modules/sessions/store.py` + `core/util.py` | TC-17 | 锁/快照/恢复已实现，迁移已执行 |
+| FR-18 健康自检 | 7-E | `api/routes.py` `/health` | TC-18 | 部分（暴露状态已上报） |
+| FR-19 一键回归 | 7-E | 新 `回归.sh` | TC-19 | 雏形（9 套 251 项） |
+| FR-20 定时归属 | 7-E | `modules/scheduling/store.py` | TC-20 | 数据就绪，UI 待 S5 |
 
 ### 15.4 交付前自检
 
