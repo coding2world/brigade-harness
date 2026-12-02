@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -259,9 +260,21 @@ class SessionStore:
 
     # ================================================================ 会话
     def list(self) -> list[dict[str, Any]]:
-        """按 ``updated_at`` 倒序返回全部会话副本。"""
+        """按 ``updated_at`` 倒序返回全部会话副本，附带任务数/最后答复预览。"""
         sessions = [dict(s) for s in self._load_sessions()["sessions"]]
         sessions.sort(key=lambda s: str(s.get("updated_at") or ""), reverse=True)
+        for session in sessions:
+            task_ids = [str(x) for x in (session.get("task_ids") or [])]
+            session["task_count"] = len(task_ids)
+            if not task_ids:
+                session["preview"] = ""
+                continue
+            task = self.get_task(task_ids[-1]) or {}
+            text = str(task.get("final") or task.get("prompt") or "").strip()
+            text = re.sub(r"```[\s\S]*?```", " ", text)
+            text = re.sub(r"[#*`>|]+", " ", text)
+            text = re.sub(r"\s+", " ", text).strip()
+            session["preview"] = text[:90]
         return sessions
 
     def get(self, sid: str) -> dict[str, Any] | None:

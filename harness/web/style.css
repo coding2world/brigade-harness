@@ -1428,3 +1428,28 @@ body {
 .tc-diff .diff-del { color: var(--danger); background: var(--danger-soft); }
 .tc-diff .diff-meta { color: var(--text-3); }
 .tc-undo { margin-top: 8px; font-size: 11px; padding: 3px 9px; }
+
+/* ---------- 会话卡片：日期分组 + 摘要 ---------- */
+.session-list { gap: 1px; }
+.session-group {
+  position: sticky; top: 0; z-index: 3;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 9px 4px; background: var(--panel);
+  font-family: var(--mono); font-size: 9.5px; color: var(--text-3);
+  letter-spacing: .04em;
+}
+.session-group-count { font-size: 9px; color: var(--text-3); opacity: .8; }
+.session-item { padding: 7px 9px; align-items: flex-start; }
+.si-title { line-height: 1.35; }
+.si-preview {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10.5px; line-height: 1.35; color: var(--text-2);
+}
+.si-meta { margin-top: 1px; }
+.si-del { margin-top: 2px; }
+
+/* 侧栏：会话列表吃满剩余高度，导航贴底；不要被 spacer 抢走一半 */
+#sidebar { min-height: 0; }
+.side-spacer { flex: 0 0 8px; min-height: 8px; }
+#session-list { flex: 1 1 auto; min-height: 0; }
+.side-nav { flex: 0 0 auto; }
