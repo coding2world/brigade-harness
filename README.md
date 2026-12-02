@@ -61,6 +61,52 @@ cd harness && ./回归.sh
 
 ![Brigade Harness layered architecture](docs/architecture-layered.svg)
 
+<details>
+<summary>Editable Mermaid source — layered view</summary>
+
+```mermaid
+flowchart TB
+    UI["Web SPA<br/>web/"]
+    API["FastAPI router<br/>api/routes.py · 71 endpoints"]
+    APP["app.py<br/>assembly · startup guards · banner"]
+    CTX["Context<br/>dependency injection"]
+
+    subgraph MOD["8 independent modules — no cross-imports"]
+        CAP["capabilities<br/>skills · playbooks · plugins"]
+        BRAIN["brain<br/>memory · principles · reflection"]
+        TOOLS["tools<br/>builtin · MCP · registry"]
+        ORC["orchestration<br/>orders · worktree · cost"]
+        MKT["marketplace<br/>catalog · install"]
+        SESS["sessions<br/>sessions · tasks · approvals"]
+        LOOP["loop<br/>agent loop · subagents"]
+        SCHED["scheduling<br/>cron · triggers"]
+    end
+
+    CORE["core/ — the only shared layer<br/>models · events · protocols · config · llm · util"]
+    RT[".runtime/<br/>sessions · tasks · approvals · events · cost"]
+    WS["workspace/<br/>skills · playbooks · agents · mcp · plugins · brain"]
+
+    UI -->|"HTTP + SSE"| API
+    APP -->|"builds"| CTX
+    API -->|"uses"| CTX
+    CTX -.-> CAP
+    CTX -.-> BRAIN
+    CTX -.-> TOOLS
+    CTX -.-> ORC
+    CTX -.-> MKT
+    CTX -.-> SESS
+    CTX -.-> LOOP
+    CTX -.-> SCHED
+    API -->|"task lifecycle"| LOOP
+    API -->|"queries"| SESS
+    MOD --> CORE
+    CAP --> WS
+    BRAIN --> WS
+    CORE -->|"atomic writes"| RT
+```
+
+</details>
+
 The frontend never touches the filesystem. Everything goes through FastAPI, and every module receives its collaborators from a single `Context` assembled at startup. Modules never import one another — they only import `core`.
 
 ### How one task runs
