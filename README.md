@@ -61,9 +61,6 @@ cd harness && ./回归.sh
 
 ![Brigade Harness layered architecture](docs/architecture-layered.svg)
 
-<details>
-<summary>Editable Mermaid source — layered view</summary>
-
 ```mermaid
 flowchart TB
     UI["Web SPA<br/>web/"]
@@ -105,7 +102,6 @@ flowchart TB
     CORE -->|"atomic writes"| RT
 ```
 
-</details>
 
 The frontend never touches the filesystem. Everything goes through FastAPI, and every module receives its collaborators from a single `Context` assembled at startup. Modules never import one another — they only import `core`.
 
