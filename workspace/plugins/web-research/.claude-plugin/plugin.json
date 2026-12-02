@@ -1,0 +1,9 @@
+{
+  "name": "web-research",
+  "version": "1.0.0",
+  "description": "网页检索技能与示例 MCP stdio server",
+  "author": "Brigade Harness",
+  "skills": [
+    "./skills/research/SKILL.md"
+  ]
+}
