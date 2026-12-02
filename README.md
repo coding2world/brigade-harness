@@ -1,26 +1,31 @@
 # Brigade Harness
 
-把三个上游仓库的能力（pstack 的剧本、brainmaxxing 的记忆、noodle 的调度）整合成一个本地运行的 **AI Agent 运行时控制台**：给一个目标，agent 在工具里循环直到完成，网页负责观察与干预。
+A **local AI agent runtime console**. You give it a goal; the agent loops through tools until it is done, while the web UI lets you watch and intervene.
 
-> 当前状态：v2（HS 风格的 Harness 控制台，端口 3080）为主；v1（端口 8765）保留作回退基线。
-> 正在从「单人本地工具」演进为「3–5 人小队工具」，安全与归属隔离优先。
+Brigade brings together capabilities from three upstream projects: pstack's playbooks, brainmaxxing's memory vault, and noodle's scheduling engine. It is not a chat window — it is a control surface for a running agent.
+
+> **Status.** v2 (the Harness-style console on port 3080) is the active codebase. v1 (port 8765) is frozen as a rollback baseline. The product is moving from a single-user local tool to a small-team tool for 3–5 people, with trust and ownership isolation taking priority over new features.
 
 ---
 
-## 快速开始
+## Quick start
 
 ```bash
-# 依赖：Python 3.13 + venv（仓库不含 venv，需自行创建）
+# Python 3.13 + a virtual environment (venv is not committed)
 python3 -m venv venv
 venv/bin/pip install -r harness/requirements.txt
 
 cd harness
-./启动Harness.sh            # 仅本机：http://127.0.0.1:3080
-./启动Harness.sh lan        # 局域网：同 WiFi 的设备可访问（当前无鉴权，用完即关）
-Ctrl+C                      # 停止
+./启动Harness.sh          # localhost only → http://127.0.0.1:3080
+./启动Harness.sh lan      # LAN access for devices on the same Wi-Fi
+Ctrl+C                    # stop
 ```
 
-一键回归（5 套断言）：
+The launcher scripts have Chinese names: `启动Harness.sh` means "start Harness", and `lan` enables LAN mode. On startup the terminal prints a banner showing the access URL, exposure scope, member count, and whether script execution is enabled.
+
+> ⚠️ **There is no login or authentication yet.** Anyone who can reach the port can read/write files and execute tools. Do not expose this to the public internet. LAN mode is for trusted, same-network use — turn it off when you are done.
+
+Run the full regression suite (5 suites, 120 assertions):
 
 ```bash
 cd harness && ./回归.sh
@@ -28,64 +33,77 @@ cd harness && ./回归.sh
 
 ---
 
-## 它有什么
+## What it does
 
-- **多会话并行**：左侧会话栏，运行中显示「第 N 轮 · 第 M 步」与当前工具
-- **工具卡片**：概述 / 参数 / 结果 / Schema / 计时；敏感工具弹审批浮层
-- **四种模式**：Standard / Handyman / Plan / Chat
-- **资产即插即用**：放入 `workspace/skills|playbooks|agents|mcp|plugins` 后点「重载能力」即可生效
-- **剧本管理**：界面增删改查、搜索、试跑；24 剧本 / 95 技能 / 16 原则
-- **记忆闭环**：任务后写结构化反思，下次任务自动回流进上下文
-- **定时任务**：每天 / 每周 / 间隔 / cron / 一次性，独立调度器
-- **成本与预算**：token 计量、按任务预算闸门、worktree 隔离、NDJSON 事件日志
+- **Parallel sessions** — a session sidebar with live status; running tasks show the current round, step, and tool.
+- **Tool call cards** — overview / arguments / result / schema / timing, with an approval overlay for sensitive tools.
+- **Four modes** — Standard, Handyman, Plan (read-only), and Chat (no tools).
+- **Drop-in assets** — put skills, agents, MCP configs, playbooks, commands, hooks, or whole Claude plugins under `workspace/` and reload capabilities; no restart needed.
+- **Playbook management** — create, edit, search, and try runs from the UI. Ships with 24 playbooks, 95 skills, and 16 engineering principles.
+- **Memory loop** — structured reflections are written after each task and injected back into the next one.
+- **Scheduling** — daily, weekly, interval, cron, and one-shot triggers with an in-process scheduler.
+- **Cost and budget** — token accounting, per-task budget cut-off, git worktree isolation, and NDJSON event logs.
 
-### 已加固的安全边界（H0）
+### Hardened boundaries (Sprint 0 / "H0")
 
-| 开关 | 默认 | 说明 |
+| Switch | Default | Effect |
 |---|---|---|
-| 解释器执行 | **关闭** | `python3 x.py` / `pytest` / `node x.js` 等会执行本机代码的调用被拒 |
-| 非回环监听 | **需确认** | 直接设 `HARNESS_HOST=0.0.0.0` 会被拒绝；必须走 `./启动Harness.sh lan` |
-| 单实例 | **互斥** | 同一 `.runtime/` 只允许一个进程，避免互相覆盖 `sessions.json` |
-| 工作区路径 | **白名单** | 不能把 `/`、`/Users`、`~` 等范围过大的目录加成工作区 |
-
-> ⚠️ **当前版本没有登录鉴权**。任何能访问该端口的人都能读写文件、执行工具。
-> 请不要直接暴露到公网；多人鉴权与归属隔离正在开发中（见路线图）。
+| Interpreter execution | **Off** | `python3 x.py`, `pytest`, `node x.js`, `npm test` and similar "run this script" calls are rejected, with instructions on how to enable them |
+| Non-loopback binding | **Requires confirmation** | Setting `HARNESS_HOST=0.0.0.0` directly is refused; use `./启动Harness.sh lan` |
+| Single instance | **Mutually exclusive** | One process may own a `.runtime/` directory; a second one is refused with the owning PID, preventing `sessions.json` overwrites |
+| Workspace paths | **Allowlisted** | `/`, `/Users`, `~`, system directories, and first-level directories cannot be added as agent workspaces |
 
 ---
 
-## 文档
+## Documentation
 
-| 文档 | 内容 |
+Most design documents are in Chinese. This README and the handover guide are the English starting points.
+
+| Document | What it covers |
 |---|---|
-| [使用说明.md](使用说明.md) | 用户视角：怎么启动、怎么用、四道安全开关 |
-| [产品路线图与迭代规划-v1.0.md](产品路线图与迭代规划-v1.0.md) | 排期、优先级、Gate 标准、明确不做的事 |
-| [路线图可视化.html](路线图可视化.html) | 可视化甘特图 / 指标 / RICE 榜，浏览器直接打开 |
-| [PRD-多人可用版-v1.0.md](PRD-多人可用版-v1.0.md) | 需求定义：FR-01~20、权限矩阵、异常清单 |
-| [交接手册.md](交接手册.md) | 接手指南：代码地图、命令手册、坑清单、下一步 |
-| [功能覆盖度报告.md](功能覆盖度报告.md) | 与上游三个仓库的能力对照 |
+| [使用说明.md](使用说明.md) | User guide: startup, LAN access, the four security switches |
+| [产品路线图与迭代规划-v1.0.md](产品路线图与迭代规划-v1.0.md) | Roadmap: sequencing, prioritization, release gates, explicit non-goals |
+| [路线图可视化.html](路线图可视化.html) | Visual roadmap: Gantt chart, metrics, RICE ranking (open in a browser) |
+| [PRD-多人可用版-v1.0.md](PRD-多人可用版-v1.0.md) | Requirements: FR-01–20, permission matrix, exception handling |
+| [交接手册.md](交接手册.md) | Handover guide: code map, command reference, pitfalls, next steps |
+| [功能覆盖度报告.md](功能覆盖度报告.md) | Coverage compared with the three upstream repositories |
+| [S1-迁移报告-2026-12-01.md](S1-迁移报告-2026-12-01.md) | Data-migration report for the multi-user schema change |
+| [设计评审-unslop.md](设计评审-unslop.md) | Design review notes |
 
-设计文档在 `harness/specs/`：`00-架构重设计.md` 讲设计取舍，`01-黄金契约.md` 是模块契约，`02-*.md` 是八份模块任务书。
+Architecture documents live in `harness/specs/`: `00-架构重设计.md` explains design trade-offs, `01-黄金契约.md` is the module contract, and `02-*.md` are the eight module task briefs.
 
 ---
 
-## 目录
+## Repository layout
 
 ```
 brigade/
-├── harness/       v2 控制台（开发中）
-├── backend/ + web/  v1 原工作台（冻结，端口 8765）
-├── workspace/     你的资产：skills / playbooks / brain / mcp / plugins / projects
-├── tests/         v1 测试脚本
-├── venv/          虚拟环境（不入库）
-└── *.md           产品与设计文档
+├── harness/          v2 console — active development (8 decoupled modules)
+├── backend/ + web/   v1 workbench — frozen, port 8765
+├── workspace/        Your assets: skills, playbooks, brain, mcp, plugins, projects
+├── tests/            v1 test scripts
+├── venv/             Virtual environment (not committed)
+└── *.md              Product and design documentation
 ```
+
+Modules under `harness/modules/` never import each other. They depend only on `harness/core/` and receive collaborators through a `Context` object assembled in `harness/app.py`.
 
 ---
 
-## 安全声明
+## Security and privacy
 
-本仓库**不含 API Key 与运行数据**：`workspace/config.yaml`、`harness/workspace/`、`.runtime/`、`venv/` 均在 `.gitignore` 中。
-仓库里的 `sk-...` 字符串全部是测试用的假值（见 `harness/tests/`），不是真实密钥。
+This repository contains **no API keys and no runtime data**. `workspace/config.yaml`, `harness/workspace/`, `.runtime/`, and `venv/` are all ignored by Git. Any `sk-...` strings in the repository are synthetic test fixtures under `harness/tests/`, not real credentials.
 
-本项目定位是**受信任的本地/局域网熟人协作工具**，不提供：多租户强隔离、公网防护、容器沙箱。
-开启解释器执行后，agent 仍可在你的机器上执行任意代码——不要放入不可信剧本。
+Brigade is designed as a tool for **trusted local or LAN collaboration**, not as a multi-tenant service. It deliberately does not provide:
+
+- strong isolation between malicious users,
+- public-internet hardening (WAF, rate limiting, TLS),
+- container or sandbox-level isolation.
+
+When interpreter execution is enabled, the agent can still run arbitrary code on your machine. Do not load untrusted playbooks, keep sensitive tools behind approval, and disable LAN mode when you are done.
+
+---
+
+## Roadmap
+
+The active plan moves through four stages: **H0 Harden** (done) → **v2.1 Trustworthy** (identity, ownership, audit) → **v2.2 Usable** (onboarding, readable errors, recovery) → **v2.3 Resilient** (predictable cost, self-healing) → **v3.x** (only if explicit triggers fire). See [产品路线图与迭代规划-v1.0.md](产品路线图与迭代规划-v1.0.md) for gates, trade-offs, and the list of things deliberately left undone.
