@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 850" width="1240" height="850" role="img" aria-label="Brigade Harness layered architecture diagram">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#98a2b3"/>
+    </marker>
+    <marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#4f46e5"/>
+    </marker>
+    <filter id="s" x="-8%" y="-15%" width="116%" height="135%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#101828" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect width="1240" height="850" fill="#ffffff"/>
+  <text x="40" y="44" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="21" font-weight="700" fill="#101828">Brigade Harness · Layered architecture</text>
+  <text x="40" y="68" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" fill="#667085">The UI never touches the filesystem. Modules never import each other — everything is wired through one Context.</text>
+
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+    <!-- layer labels -->
+    <g font-size="10.5" font-weight="700" letter-spacing="1.6" fill="#98a2b3">
+      <text x="40" y="132">PRESENTATION</text>
+      <text x="40" y="226">TRANSPORT</text>
+      <text x="40" y="320">ASSEMBLY</text>
+      <text x="40" y="474">DOMAIN</text>
+      <text x="40" y="635">KERNEL</text>
+      <text x="40" y="744">STATE</text>
+    </g>
+    <line x1="190" y1="92" x2="190" y2="782" stroke="#eef1f4" stroke-width="1"/>
+
+    <!-- presentation -->
+    <g filter="url(#s)">
+      <rect x="220" y="98" width="960" height="62" rx="12" fill="#f8fafc" stroke="#e4e7ec"/>
+    </g>
+    <text x="246" y="126" font-size="15" font-weight="650" fill="#101828">Web SPA</text>
+    <text x="246" y="145" font-size="12" fill="#667085">原生 JS · 只通过 HTTP 消费 API，不直接访问文件</text>
+    <rect x="1060" y="113" width="96" height="28" rx="7" fill="#ffffff" stroke="#e4e7ec"/>
+    <text x="1108" y="132" font-size="11.5" font-weight="600" fill="#475467" text-anchor="middle">web/</text>
+
+    <!-- transport -->
+    <g filter="url(#s)">
+      <rect x="220" y="192" width="960" height="62" rx="12" fill="#eef2ff" stroke="#c7d2fe"/>
+    </g>
+    <text x="246" y="220" font-size="15" font-weight="650" fill="#3730a3">FastAPI router</text>
+    <text x="246" y="239" font-size="12" fill="#4f46e5">api/routes.py · 71 endpoints · 默认拒绝鉴权将在 v2.1 接入</text>
+    <rect x="990" y="207" width="76" height="28" rx="7" fill="#ffffff" stroke="#c7d2fe"/>
+    <text x="1028" y="226" font-size="11" font-weight="600" fill="#3730a3" text-anchor="middle">REST</text>
+    <rect x="1074" y="207" width="82" height="28" rx="7" fill="#ffffff" stroke="#c7d2fe"/>
+    <text x="1115" y="226" font-size="11" font-weight="600" fill="#3730a3" text-anchor="middle">SSE</text>
+
+    <!-- assembly -->
+    <g filter="url(#s)">
+      <rect x="220" y="286" width="250" height="62" rx="12" fill="#f8fafc" stroke="#e4e7ec"/>
+      <rect x="500" y="286" width="680" height="62" rx="12" fill="#ffffff" stroke="#d0d5dd"/>
+    </g>
+    <text x="244" y="314" font-size="14" font-weight="650" fill="#101828">app.py</text>
+    <text x="244" y="333" font-size="11.5" fill="#667085">装配 · 启动守卫</text>
+    <text x="524" y="314" font-size="15" font-weight="650" fill="#101828">Context</text>
+    <text x="524" y="333" font-size="12" fill="#667085">依赖注入容器 · 各模块通过 ctx.* 拿到协作者</text>
+
+    <!-- modules container -->
+    <rect x="220" y="380" width="960" height="180" rx="14" fill="#fbfcfd" stroke="#d0d5dd" stroke-dasharray="5 4"/>
+    <text x="244" y="402" font-size="11.5" font-weight="650" letter-spacing="0.5" fill="#667085">8 DECOUPLED MODULES · 只 import core，不互相 import</text>
+
+    <g filter="url(#s)">
+      <rect x="244" y="414" width="215" height="62" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+      <rect x="477" y="414" width="215" height="62" rx="10" fill="#f0fdfa" stroke="#99f6e4"/>
+      <rect x="710" y="414" width="215" height="62" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+      <rect x="943" y="414" width="215" height="62" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+      <rect x="244" y="492" width="215" height="62" rx="10" fill="#f8fafc" stroke="#e4e7ec"/>
+      <rect x="477" y="492" width="215" height="62" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+      <rect x="710" y="492" width="215" height="62" rx="10" fill="#fffaeb" stroke="#fde68a"/>
+      <rect x="943" y="492" width="215" height="62" rx="10" fill="#f8fafc" stroke="#e4e7ec"/>
+    </g>
+    <g font-size="13" font-weight="650">
+      <text x="260" y="441" fill="#3730a3">capabilities</text>
+      <text x="493" y="441" fill="#115e59">brain</text>
+      <text x="726" y="441" fill="#1e40af">tools</text>
+      <text x="959" y="441" fill="#3730a3">orchestration</text>
+      <text x="260" y="519" fill="#344054">marketplace</text>
+      <text x="493" y="519" fill="#3730a3">sessions</text>
+      <text x="726" y="519" fill="#92400e">loop</text>
+      <text x="959" y="519" fill="#344054">scheduling</text>
+    </g>
+    <g font-size="10.5" fill="#667085">
+      <text x="260" y="460">skills · playbooks · plugins</text>
+      <text x="493" y="460">memory · principles · reflection</text>
+      <text x="726" y="460">builtin · MCP · registry</text>
+      <text x="959" y="460">orders · worktree · cost</text>
+      <text x="260" y="538">catalog · install</text>
+      <text x="493" y="538">sessions · tasks · approvals</text>
+      <text x="726" y="538">agent loop · subagents</text>
+      <text x="959" y="538">cron · triggers</text>
+    </g>
+
+    <!-- core -->
+    <g filter="url(#s)">
+      <rect x="220" y="592" width="960" height="72" rx="12" fill="#eef2ff" stroke="#c7d2fe"/>
+    </g>
+    <text x="246" y="621" font-size="15" font-weight="650" fill="#3730a3">core/ — the only shared layer</text>
+    <text x="246" y="642" font-size="12" fill="#4f46e5">models · events · protocols · config · llm · util · lock</text>
+    <rect x="1060" y="611" width="96" height="28" rx="7" fill="#ffffff" stroke="#c7d2fe"/>
+    <text x="1108" y="630" font-size="11" font-weight="600" fill="#3730a3" text-anchor="middle">contract</text>
+
+    <!-- state -->
+    <g filter="url(#s)">
+      <rect x="220" y="704" width="460" height="76" rx="12" fill="#f8fafc" stroke="#e4e7ec"/>
+      <rect x="700" y="704" width="480" height="76" rx="12" fill="#f8fafc" stroke="#e4e7ec"/>
+    </g>
+    <text x="246" y="733" font-size="14" font-weight="650" fill="#101828">.runtime/</text>
+    <text x="246" y="753" font-size="11.5" fill="#667085">sessions · tasks · approvals · events · cost</text>
+    <text x="726" y="733" font-size="14" font-weight="650" fill="#101828">workspace/</text>
+    <text x="726" y="753" font-size="11.5" fill="#667085">skills · playbooks · agents · mcp · plugins · brain</text>
+
+    <!-- arrows -->
+    <g fill="none" stroke="#98a2b3" stroke-width="1.6" marker-end="url(#a)">
+      <path d="M700 160 L700 190"/>
+      <path d="M840 254 L840 284"/>
+      <path d="M700 358 L700 378"/>
+      <path d="M700 560 L700 590"/>
+      <path d="M450 664 L450 702"/>
+      <path d="M940 664 L940 702"/>
+    </g>
+    <path d="M470 317 L498 317" fill="none" stroke="#4f46e5" stroke-width="1.8" marker-end="url(#ai)"/>
+    <g font-size="10.5" fill="#667085">
+      <text x="712" y="178">HTTP + SSE</text>
+      <text x="852" y="272">uses</text>
+      <text x="712" y="372">injects ctx.*</text>
+      <text x="712" y="576">imports core only</text>
+      <text x="462" y="688">atomic writes · state</text>
+      <text x="952" y="688">paths · assets</text>
+    </g>
+
+    <text x="40" y="818" font-size="11.5" fill="#98a2b3">Files are the truth: plain JSON / Markdown on disk, written atomically through core.util.atomic_write_json.</text>
+  </g>
+</svg>
